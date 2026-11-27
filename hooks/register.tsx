@@ -308,14 +308,14 @@ export const mascot = (m: Mood, isWorking = true): string => {
   )
 }
 
-// The terminal mascot: a small flat pixel sprite drawn as colored text cells,
-// two pixels to a cell (a half block), animated from a frame counter.
-export const SPR_W = 24
-export const SPR_H = 8
+// The terminal mascot: a small flat sprite of colored text cells. One cell is one
+// pixel, filled with a background color (a glyph would leave gaps wherever a terminal
+// adds line spacing), and the face is real characters on top of the body.
+export const SPR_W = 26
+export const SPR_H = 5
 
 const PAL: Record<string, number> = {
   O: 0xd97757,
-  o: 0xd97757,
   D: 0x2b211c,
   G: 0x8b9099,
   g: 0x6e737b,
@@ -323,7 +323,6 @@ const PAL: Record<string, number> = {
   P: 0xf48fb1,
   B: 0xbee9ff,
   b: 0xe6f6ff,
-  N: 0xd97757,
 }
 
 // How many ticks one beat of each mood lasts; the busier the mood, the quicker.
@@ -336,82 +335,101 @@ export const IDLE_BEAT = 4
 
 // The laptop sits to the left of the mascot. `lift` is how far it is pulled out:
 // 0 is stowed behind the body, LAPTOP_OUT is open and ready to type on.
-export const LAPTOP_OUT = 8
-const BODY_X = 9 // where the sprite's own x = 0 lands on the canvas
+export const LAPTOP_OUT = 9
+const BODY_X = 10 // where the body's own column 0 lands on the canvas
 
-export const sprite = (m: Mood, frame: number, isWorking = true, lift = isWorking ? LAPTOP_OUT : 0): string[] => {
+// One cell: a background color letter ('.' for none), and a glyph in a foreground color.
+export type Cell = { bg: string; ch: string; fg: string }
+
+export const sprite = (m: Mood, frame: number, isWorking = true, lift = isWorking ? LAPTOP_OUT : 0): Cell[][] => {
   const t = Math.floor(frame / (isWorking ? BEAT[m] : IDLE_BEAT))
   const phase = t % 2
   const isOut = lift >= LAPTOP_OUT
   const isTyping = isWorking && isOut
-  const g: string[][] = Array.from({ length: SPR_H }, () => Array<string>(SPR_W).fill('.'))
+  const g: Cell[][] = Array.from({ length: SPR_H }, () =>
+    Array.from({ length: SPR_W }, (): Cell => ({ bg: '.', ch: ' ', fg: '.' })),
+  )
   const ox = BODY_X + (isTyping && m === 'panicking' ? (phase === 0 ? -1 : 1) : 0)
-  // resting: the body breathes, sinking a pixel on the slow beat (the legs stay)
-  const by = !isWorking && lift === 0 && t % 4 >= 2 ? 1 : 0
-  const put = (x: number, y: number, c: string): void => {
-    const gx = x + ox
-    if (gx >= 0 && gx < SPR_W && y >= 0 && y < SPR_H) g[y]![gx] = c
+  const at = (x: number, y: number): Cell | undefined => g[y]?.[x + ox]
+  const paint = (x: number, y: number, bg: string): void => {
+    const c = at(x, y)
+    if (c) c.bg = bg
   }
-  const fill = (x0: number, x1: number, y0: number, y1: number, c: string): void => {
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(x, y, c)
+  const glyph = (x: number, y: number, ch: string, fg: string): void => {
+    const c = at(x, y)
+    if (c) {
+      c.ch = ch
+      c.fg = fg
+    }
   }
-  // the laptop first, so the body is drawn over it while it is still tucked away
+  const fill = (x0: number, x1: number, y0: number, y1: number, bg: string): void => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) paint(x, y, bg)
+  }
+  // the laptop first, and only the part that is out from behind the body (left of it)
   if (lift > 0) {
-    const lx = 2 - lift
-    fill(lx, lx + 4, 3, 6, 'G') // lid, its back toward us
-    put(lx + 2, 4, isTyping && m === 'panicking' && phase === 1 ? 'R' : 'o')
-    fill(lx - 1, lx + 5, 7, 7, 'g') // keys
+    const lx = 1 - lift
+    for (let x = lx; x <= lx + 5; x++) if (x < 0) for (let y = 1; y <= 3; y++) paint(x, y, 'G')
+    for (let x = lx - 1; x <= lx + 6; x++) if (x < 0) paint(x, 4, 'g')
+    const logo = lx + 2
+    if (logo < 0) glyph(logo, 2, '*', isTyping && m === 'panicking' && phase === 1 ? 'R' : 'O')
   }
-  fill(2, 11, by, 5 + by, 'O') // the wide body
-  fill(2, 3, 6, 7, 'O') // legs
-  fill(10, 11, 6, 7, 'O')
+  fill(0, 11, 0, 3, 'O') // the wide body
+  for (const x of [1, 3, 8, 10]) paint(x, 4, 'O') // four legs
   if (isTyping) {
-    // the left arm reaches the keys, the right one taps along
-    fill(0, 1, phase === 0 ? 5 : 6, phase === 0 ? 5 : 6, 'O')
-    fill(12, 13, phase === 0 ? 4 : 3, phase === 0 ? 4 : 3, 'O')
+    // the left hand taps the keys, the right one taps along
+    fill(-2, -1, phase === 0 ? 2 : 3, phase === 0 ? 2 : 3, 'O')
+    fill(12, 13, phase === 0 ? 1 : 2, phase === 0 ? 1 : 2, 'O')
   } else if (lift > 0) {
-    // hauling the laptop out, or tucking it away: both arms low
-    fill(0, 1, 5, 5, 'O')
-    fill(12, 13, 4, 4, 'O')
+    // hauling the laptop out, or tucking it away
+    fill(-2, -1, 2, 2, 'O')
+    fill(12, 13, 2, 2, 'O')
   } else {
     // arms at rest; now and then the right one waves
-    fill(0, 1, 4 + by, 4 + by, 'O')
-    const wave = t % 8 === 6 ? 2 : t % 8 === 7 ? 3 : 4 + by
+    fill(-2, -1, 2, 2, 'O')
+    const wave = t % 8 === 6 ? 0 : t % 8 === 7 ? 1 : 2
     fill(12, 13, wave, wave, 'O')
   }
   const blush = (): void => {
-    put(2, 3 + by, 'P')
-    put(11, 3 + by, 'P')
+    paint(1, 2, 'P')
+    paint(10, 2, 'P')
   }
-  const dot = (pts: number[][], c: string): void => pts.forEach(([x, y]) => put(x!, y! + by, c))
+  const eyes = (ch: string, y: number, dx = 0): void => {
+    glyph(3 + dx, y, ch, 'D')
+    glyph(8 + dx, y, ch, 'D')
+  }
   if (m === 'cheerful') {
     blush()
-    dot([[3, 3], [4, 2], [5, 3], [8, 3], [9, 2], [10, 3]], 'D')
-    g[3 - (t % 4)]![SPR_W - 1] = 'N' // a note drifting up
+    eyes('^', 2)
+    glyph(14, 3 - (t % 4), '♪', 'O') // a note drifting up
   } else if (m === 'focused') {
     blush()
     const isBlink = isWorking ? t % 12 === 11 : t % 6 === 5
     // at rest: glance left and right
     const look = isWorking ? 0 : [0, 0, 1, 1, 0, 0, -1, -1][t % 8]!
-    for (const x of [4, 9]) {
-      if (!isBlink) dot([[x + look, 2]], 'D')
-      dot([[x + look, 3]], 'D')
+    if (isBlink) eyes('-', 2, look)
+    else {
+      eyes('█', 1, look)
+      eyes('█', 2, look)
     }
   } else if (m === 'worried') {
-    dot([[3, 1], [4, 2], [3, 3], [10, 1], [9, 2], [10, 3]], 'D')
-    put(3, 4, phase === 0 ? 'B' : 'b')
-    put(10, 4, phase === 0 ? 'b' : 'B')
+    glyph(3, 2, '>', 'D')
+    glyph(8, 2, '<', 'D')
+    paint(3, 3, phase === 0 ? 'B' : 'b') // a tear under each eye
+    paint(8, 3, phase === 0 ? 'b' : 'B')
   } else {
     blush()
-    dot([[3, 2], [4, 3], [5, 2], [8, 2], [9, 3], [10, 2]], 'D')
-    // tears run down the face and drip off into the gap between the legs
-    for (const x of [4, 9]) for (let y = 4; y <= 7; y++) put(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
+    eyes('T', 2)
+    // tears run down the face and over the legs
+    for (const x of [3, 8]) for (let y = 3; y <= 4; y++) paint(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
   }
-  return g.map(row => row.join(''))
+  return g
 }
 
+// The background letters alone, one string a row (what a test or a quick look reads).
+export const bgRows = (cells: Cell[][]): string[] => cells.map(row => row.map(c => c.bg).join(''))
+
 const DEFAULT = 0x01000000
-const px = (c: string | undefined): number | null => (c === undefined || c === '.' ? null : (PAL[c] ?? null))
+const color = (c: string): number => PAL[c] ?? DEFAULT
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
@@ -426,27 +444,17 @@ export const base64 = (bytes: Uint8Array): string => {
   return out
 }
 
-// Pack pixel rows into a Raster's cells: a half block holds a pixel above and one below.
-// A cell with a pixel in both halves is filled with its background color, so no seam
-// shows between terminal rows (a glyph does not fill a line's spacing, a background does).
-export const cellWords = (rows: string[]): number[] => {
+// A Raster's cells: [code point, foreground, background] for each, row by row.
+export const cellWords = (cells: Cell[][]): number[] => {
   const words: number[] = []
-  for (let r = 0; r < rows.length; r += 2) {
-    for (let x = 0; x < SPR_W; x++) {
-      const top = px(rows[r]?.[x])
-      const bottom = px(rows[r + 1]?.[x])
-      if (top === null && bottom === null) words.push(0x20, DEFAULT, DEFAULT)
-      else if (top !== null && top === bottom) words.push(0x20, DEFAULT, top)
-      else if (top === null) words.push(0x2584, bottom!, DEFAULT)
-      else if (bottom === null) words.push(0x2580, top, DEFAULT)
-      else words.push(0x2580, top, bottom)
-    }
+  for (const row of cells) {
+    for (const c of row) words.push(c.ch.codePointAt(0)!, color(c.fg), color(c.bg))
   }
   return words
 }
 
-export const spriteCells = (rows: string[]): string =>
-  base64(new Uint8Array(Uint32Array.from(cellWords(rows)).buffer))
+export const spriteCells = (cells: Cell[][]): string =>
+  base64(new Uint8Array(Uint32Array.from(cellWords(cells)).buffer))
 
 // The same moods as text, for the terminal.
 export const FACE: Record<Mood, string> = {
@@ -567,7 +575,7 @@ export const register: Register = on => {
         {Svg ? (
           <Svg source={mascot(m, e.props.isWorking)} alt={MASCOT_ALT[m]} width={MASCOT_W} height={MASCOT_H} />
         ) : Raster ? (
-          <Raster key="mascot" columns={SPR_W} rows={SPR_H / 2} cells={spriteCells(sprite(m, tick.frame, e.props.isWorking, tick.lift))} />
+          <Raster key="mascot" columns={SPR_W} rows={SPR_H} cells={spriteCells(sprite(m, tick.frame, e.props.isWorking, tick.lift))} />
         ) : (
           <Text color="claude">{FACE[m]}</Text>
         )}

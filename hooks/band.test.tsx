@@ -23,7 +23,7 @@ test('the terminal draws line bars and a pixel sprite of text cells', async ($, 
   on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
   on('clock.every', () => ({ value: undefined }))
   on('state.get', (_, e) => ({
-    value: { value: e.key === 'snapshot' ? seed(92) : e.key === 'anim' ? { frame: 0, lift: 8 } : false, version: 1 },
+    value: { value: e.key === 'snapshot' ? seed(92) : e.key === 'anim' ? { frame: 0, lift: 9 } : false, version: 1 },
   }))
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -60,7 +60,7 @@ test('the band tells working from idle on both surfaces', async ($, on) => {
   const cells: string[] = []
   const svgs: string[] = []
   for (const isWorking of [true, false]) {
-    lift = isWorking ? 8 : 0
+    lift = isWorking ? 9 : 0
     const t = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isWorking } })
     cells.push(JSON.stringify(await t.find({ type: 'Raster' })))
     await t.unmount()

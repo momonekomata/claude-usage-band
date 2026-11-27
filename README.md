@@ -10,7 +10,7 @@ session $1.23  [Hide]                                  (•_•)⌨
 
 Bars turn green, yellow (60%+) and red (85%+) as a window fills. Remaining is shown as percent left per window; the API gives no dollar balance. The same text goes to the status line.
 
-In the desktop app and VS Code the bars are rounded pills, and the little orange pixel Claude, drawn three-quarter, a wide and soft little thing with anime eyes, at a laptop, sits in the right corner. It gets more rattled as the fullest window fills: cheerful under 30%, focused to 60%, worried (teary `> <` eyes) to 85%, then crying streams of tears over a smoking laptop. The terminal draws thin line bars and a small flat pixel sprite made of colored text cells, animated at about 7 frames a second: the arms tap, the eyes blink, and the face follows the same four moods.
+In the desktop app and VS Code the bars are rounded pills, and the little orange pixel Claude, drawn three-quarter, a wide and soft little thing with anime eyes, at a laptop, sits in the right corner. It gets more rattled as the fullest window fills: cheerful under 30%, focused to 60%, worried (teary `> <` eyes) to 85%, then crying streams of tears over a smoking laptop. The terminal draws thin line bars and a small flat sprite made of colored text cells (one cell a pixel, filled with a background color so terminal line spacing cannot split it, with the face drawn as characters), animated at about 7 frames a second: the arms tap, the eyes blink, and the face follows the same four moods.
 
 ## Hide and show
 

@@ -11,6 +11,7 @@ import {
   sprite,
   spriteCells,
   cellWords,
+  bgRows,
   base64,
   SPR_W,
   SPR_H,
@@ -88,17 +89,18 @@ test('worried is teary squints, panicking is crying streams', async () => {
 test('sprite fits its canvas in every mood and frame', async () => {
   for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
     for (let f = 0; f < 12; f++) {
-      const rows = sprite(m, f)
-      expect(rows.length).toBe(SPR_H)
-      for (const row of rows) expect(row.length).toBe(SPR_W)
+      const cells = sprite(m, f)
+      expect(cells.length).toBe(SPR_H)
+      for (const row of cells) expect(row.length).toBe(SPR_W)
     }
   }
 })
 
-test('sprite moves: arms tap and panicking sheds a different stream', async () => {
-  expect(sprite('focused', 0).join('')).not.toBe(sprite('focused', 2).join(''))
-  expect(sprite('panicking', 0).join('')).not.toBe(sprite('panicking', 1).join(''))
-  expect(sprite('cheerful', 0).join('')).not.toBe(sprite('worried', 0).join(''))
+test('sprite moves: hands tap, and each mood has its own face', async () => {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+  expect(same(sprite('focused', 0), sprite('focused', 2))).toBe(false)
+  expect(same(sprite('panicking', 0), sprite('panicking', 1))).toBe(false)
+  expect(same(sprite('cheerful', 0), sprite('worried', 0))).toBe(false)
 })
 
 test('base64 matches the known encoding', async () => {
@@ -109,22 +111,70 @@ test('base64 matches the known encoding', async () => {
 
 test('sprite cells are three words per cell', async () => {
   const cells = spriteCells(sprite('cheerful', 0))
-  const bytes = (SPR_W * (SPR_H / 2)) * 12
+  const bytes = SPR_W * SPR_H * 12
   expect(cells.length).toBe(Math.ceil(bytes / 3) * 4)
+})
+
+test('a body cell is a background-filled space; a face is a glyph on the body', async () => {
+  const ORANGE = 0xd97757
+  const DARK = 0x2b211c
+  const DEFAULT = 0x01000000
+  const words = cellWords([
+    [
+      { bg: 'O', ch: ' ', fg: '.' },
+      { bg: 'O', ch: '^', fg: 'D' },
+      { bg: '.', ch: ' ', fg: '.' },
+    ],
+  ])
+  expect(words.slice(0, 3)).toEqual([0x20, DEFAULT, ORANGE])
+  expect(words.slice(3, 6)).toEqual([0x5e, DARK, ORANGE])
+  expect(words.slice(6, 9)).toEqual([0x20, DEFAULT, DEFAULT])
+})
+
+test('the laptop slides out beside the mascot and back, one step at a time', async () => {
+  const lidCols = (lift: number): number[] =>
+    [...bgRows(sprite('focused', 0, true, lift))[1]!].flatMap((c, i) => (c === 'G' ? [i] : []))
+  expect(lidCols(0)).toEqual([]) // stowed: nothing to see
+  expect(lidCols(1)).toEqual([]) // still wholly behind the body
+  expect(lidCols(2).length).toBeGreaterThan(0) // the edge peeks out
+  let prev = Math.min(...lidCols(2))
+  for (let p = 3; p <= LAPTOP_OUT; p++) {
+    const left = Math.min(...lidCols(p))
+    expect(left).toBeLessThan(prev) // each step moves it further left
+    prev = left
+  }
+  const out = bgRows(sprite('focused', 0, true, LAPTOP_OUT))
+  const body = out[1]!.indexOf('O')
+  expect(Math.max(...lidCols(LAPTOP_OUT))).toBeLessThan(body) // clear of the body
+})
+
+test('no face glyph lands on the laptop', async () => {
+  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
+    for (const isWorking of [true, false]) {
+      for (let f = 0; f < 64; f++) {
+        const cells = sprite(m, f, isWorking, isWorking ? LAPTOP_OUT : 0)
+        for (const row of cells) {
+          for (const c of row) {
+            const isFace = c.ch !== ' ' && c.ch !== '*' && c.ch !== '♪'
+            if (isFace) expect(c.bg === 'G' || c.bg === 'g').toBe(false)
+          }
+        }
+      }
+    }
+  }
+})
+
+test('idle sprite blinks, glances and waves over time', async () => {
+  const seen = new Set<string>()
+  for (let f = 0; f < 128; f += 4) seen.add(JSON.stringify(sprite('focused', f, false)))
+  expect(seen.size).toBeGreaterThan(5)
 })
 
 test('idle differs from working, in the sprite and on desktop', async () => {
   for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
-    expect(sprite(m, 0, true).join('')).not.toBe(sprite(m, 0, false).join(''))
+    expect(JSON.stringify(sprite(m, 0, true))).not.toBe(JSON.stringify(sprite(m, 0, false)))
     expect(mascot(m, true)).not.toBe(mascot(m, false))
   }
-})
-
-test('idle sprite breathes, blinks and waves over time', async () => {
-  const seen = new Set<string>()
-  for (let f = 0; f < 128; f += 4) seen.add(sprite('focused', f, false).join(''))
-  expect(seen.size).toBeGreaterThan(5)
-  for (let f = 0; f < 128; f++) for (const row of sprite('focused', f, false)) expect(row.length).toBe(SPR_W)
 })
 
 test('only working mascots shake, smoke and flicker', async () => {
@@ -132,44 +182,4 @@ test('only working mascots shake, smoke and flicker', async () => {
   expect(mascot('panicking', false)).not.toContain('0.18s')
   expect(mascot('panicking', true)).toContain('#e5534b')
   expect(mascot('panicking', false)).not.toContain('#e5534b')
-})
-
-test('the laptop slides out beside the mascot and back, one step at a time', async () => {
-  const at = (lift: number): string[] => sprite('focused', 0, true, lift)
-  const lidCols = (rows: string[]): number[] =>
-    [...(rows[3] ?? '')].flatMap((c, i) => (c === 'G' ? [i] : []))
-  expect(lidCols(at(0))).toEqual([]) // stowed: nothing to see
-  const first = lidCols(at(1))
-  expect(first.length).toBeGreaterThan(0)
-  let prev = Math.min(...first)
-  for (let p = 2; p <= LAPTOP_OUT; p++) {
-    const left = Math.min(...lidCols(at(p)))
-    expect(left).toBeLessThan(prev) // each step moves it further left
-    prev = left
-  }
-  const out = at(LAPTOP_OUT)
-  const body = (out[1] ?? '').indexOf('O')
-  expect(Math.max(...lidCols(out))).toBeLessThan(body) // clear of the body
-})
-
-test('no pixel of a face lands on the laptop', async () => {
-  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
-    for (const isWorking of [true, false]) {
-      for (let f = 0; f < 64; f++) {
-        const rows = sprite(m, f, isWorking, isWorking ? LAPTOP_OUT : 0)
-        const lid = [...(rows[3] ?? '')].flatMap((c, i) => (c === 'G' ? [i] : []))
-        for (const r of rows) for (const i of lid) expect(r[i] === 'D').toBe(false)
-      }
-    }
-  }
-})
-
-test('solid cells fill their background so no seam shows between rows', async () => {
-  const ORANGE = 0xd97757
-  const DEFAULT = 0x01000000
-  const blank = '.'.repeat(SPR_W)
-  const solid = 'O' + '.'.repeat(SPR_W - 1)
-  const words = cellWords([solid, solid, blank, blank, blank, blank, blank, blank])
-  expect(words.slice(0, 3)).toEqual([0x20, DEFAULT, ORANGE]) // a space on an orange background
-  for (let i = 0; i < words.length; i += 3) expect(words[i]).not.toBe(0x2588) // never the full-block glyph
 })
