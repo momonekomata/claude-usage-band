@@ -7,6 +7,7 @@ import {
   MASCOT_ALT,
   mood,
   pill,
+  LAPTOP_OUT,
   sprite,
   spriteCells,
   base64,
@@ -130,4 +131,34 @@ test('only working mascots shake, smoke and flicker', async () => {
   expect(mascot('panicking', false)).not.toContain('0.18s')
   expect(mascot('panicking', true)).toContain('#e5534b')
   expect(mascot('panicking', false)).not.toContain('#e5534b')
+})
+
+test('the laptop slides out beside the mascot and back, one step at a time', async () => {
+  const at = (lift: number): string[] => sprite('focused', 0, true, lift)
+  const lidCols = (rows: string[]): number[] =>
+    [...(rows[3] ?? '')].flatMap((c, i) => (c === 'G' ? [i] : []))
+  expect(lidCols(at(0))).toEqual([]) // stowed: nothing to see
+  const first = lidCols(at(1))
+  expect(first.length).toBeGreaterThan(0)
+  let prev = Math.min(...first)
+  for (let p = 2; p <= LAPTOP_OUT; p++) {
+    const left = Math.min(...lidCols(at(p)))
+    expect(left).toBeLessThan(prev) // each step moves it further left
+    prev = left
+  }
+  const out = at(LAPTOP_OUT)
+  const body = (out[1] ?? '').indexOf('O')
+  expect(Math.max(...lidCols(out))).toBeLessThan(body) // clear of the body
+})
+
+test('no pixel of a face lands on the laptop', async () => {
+  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
+    for (const isWorking of [true, false]) {
+      for (let f = 0; f < 64; f++) {
+        const rows = sprite(m, f, isWorking, isWorking ? LAPTOP_OUT : 0)
+        const lid = [...(rows[3] ?? '')].flatMap((c, i) => (c === 'G' ? [i] : []))
+        for (const r of rows) for (const i of lid) expect(r[i] === 'D').toBe(false)
+      }
+    }
+  }
 })

@@ -5,7 +5,7 @@ import type { Limit, Snapshot } from '../types'
 
 const snapshot = atom({ plugin: 'usage-band', key: 'snapshot' } as const, null)
 const isHidden = atom({ plugin: 'usage-band', key: 'isHidden' } as const, false)
-const frame = atom({ plugin: 'usage-band', key: 'frame' } as const, 0)
+const anim = atom({ plugin: 'usage-band', key: 'anim' } as const, { frame: 0, lift: 0 })
 
 const NAMES: Record<string, string> = {
   five_hour: '5h',
@@ -310,7 +310,7 @@ export const mascot = (m: Mood, isWorking = true): string => {
 
 // The terminal mascot: a small flat pixel sprite drawn as colored text cells,
 // two pixels to a cell (a half block), animated from a frame counter.
-export const SPR_W = 16
+export const SPR_W = 24
 export const SPR_H = 8
 
 const PAL: Record<string, number> = {
@@ -334,13 +334,20 @@ const FRAMES = 1200
 // Idle beats are slow and the same for every mood.
 export const IDLE_BEAT = 4
 
-export const sprite = (m: Mood, frame: number, isWorking = true): string[] => {
+// The laptop sits to the left of the mascot. `lift` is how far it is pulled out:
+// 0 is stowed behind the body, LAPTOP_OUT is open and ready to type on.
+export const LAPTOP_OUT = 8
+const BODY_X = 9 // where the sprite's own x = 0 lands on the canvas
+
+export const sprite = (m: Mood, frame: number, isWorking = true, lift = isWorking ? LAPTOP_OUT : 0): string[] => {
   const t = Math.floor(frame / (isWorking ? BEAT[m] : IDLE_BEAT))
   const phase = t % 2
+  const isOut = lift >= LAPTOP_OUT
+  const isTyping = isWorking && isOut
   const g: string[][] = Array.from({ length: SPR_H }, () => Array<string>(SPR_W).fill('.'))
-  const ox = 1 + (isWorking && m === 'panicking' ? (phase === 0 ? -1 : 1) : 0)
-  // idle: the body breathes, sinking a pixel on the slow beat (the laptop and legs stay)
-  const by = !isWorking && t % 4 >= 2 ? 1 : 0
+  const ox = BODY_X + (isTyping && m === 'panicking' ? (phase === 0 ? -1 : 1) : 0)
+  // resting: the body breathes, sinking a pixel on the slow beat (the legs stay)
+  const by = !isWorking && lift === 0 && t % 4 >= 2 ? 1 : 0
   const put = (x: number, y: number, c: string): void => {
     const gx = x + ox
     if (gx >= 0 && gx < SPR_W && y >= 0 && y < SPR_H) g[y]![gx] = c
@@ -348,16 +355,24 @@ export const sprite = (m: Mood, frame: number, isWorking = true): string[] => {
   const fill = (x0: number, x1: number, y0: number, y1: number, c: string): void => {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(x, y, c)
   }
+  // the laptop first, so the body is drawn over it while it is still tucked away
+  if (lift > 0) {
+    const lx = 2 - lift
+    fill(lx, lx + 4, 3, 6, 'G') // lid, its back toward us
+    put(lx + 2, 4, isTyping && m === 'panicking' && phase === 1 ? 'R' : 'o')
+    fill(lx - 1, lx + 5, 7, 7, 'g') // keys
+  }
   fill(2, 11, by, 5 + by, 'O') // the wide body
   fill(2, 3, 6, 7, 'O') // legs
   fill(10, 11, 6, 7, 'O')
-  fill(4, 9, 4, 5, 'G') // laptop lid, its logo, and the keys
-  put(6, 5, isWorking && m === 'panicking' && phase === 1 ? 'R' : 'o')
-  fill(4, 9, 6, 6, 'g')
-  if (isWorking) {
-    // arms tapping out of step
-    fill(0, 1, phase === 0 ? 3 : 4, phase === 0 ? 3 : 4, 'O')
+  if (isTyping) {
+    // the left arm reaches the keys, the right one taps along
+    fill(0, 1, phase === 0 ? 5 : 6, phase === 0 ? 5 : 6, 'O')
     fill(12, 13, phase === 0 ? 4 : 3, phase === 0 ? 4 : 3, 'O')
+  } else if (lift > 0) {
+    // hauling the laptop out, or tucking it away: both arms low
+    fill(0, 1, 5, 5, 'O')
+    fill(12, 13, 4, 4, 'O')
   } else {
     // arms at rest; now and then the right one waves
     fill(0, 1, 4 + by, 4 + by, 'O')
@@ -376,7 +391,7 @@ export const sprite = (m: Mood, frame: number, isWorking = true): string[] => {
   } else if (m === 'focused') {
     blush()
     const isBlink = isWorking ? t % 12 === 11 : t % 6 === 5
-    // idle: glance left and right
+    // at rest: glance left and right
     const look = isWorking ? 0 : [0, 0, 1, 1, 0, 0, -1, -1][t % 8]!
     for (const x of [4, 9]) {
       if (!isBlink) dot([[x + look, 2]], 'D')
@@ -389,6 +404,7 @@ export const sprite = (m: Mood, frame: number, isWorking = true): string[] => {
   } else {
     blush()
     dot([[3, 2], [4, 3], [5, 2], [8, 2], [9, 3], [10, 2]], 'D')
+    // tears run down the face and drip off into the gap between the legs
     for (const x of [4, 9]) for (let y = 4; y <= 7; y++) put(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
   }
   return g.map(row => row.join(''))
@@ -446,6 +462,7 @@ export const toggleText = (nowHidden: boolean): string =>
 
 export const register: Register = on => {
   let timer: { cancel: () => void } | null = null
+  let wantsLaptop = false
 
   on('session.end', async ($, e, next) => {
     timer?.cancel()
@@ -491,10 +508,18 @@ export const register: Register = on => {
     const isTerminal = e.surface === 'terminal'
     const Svg = isTerminal ? undefined : 'Svg' in table ? table.Svg : undefined
     const Raster = isTerminal && 'Raster' in table ? table.Raster : undefined
+    wantsLaptop = e.props.isWorking
     if (Raster && !timer) {
-      timer = $.clock.every(TICK_MS, () => update($, frame, n => (n + 1) % FRAMES))
+      // one tick advances the frame and slides the laptop a step toward where it should be
+      timer = $.clock.every(TICK_MS, () =>
+        update($, anim, a => {
+          const target = wantsLaptop ? LAPTOP_OUT : 0
+          const lift = a.lift < target ? a.lift + 1 : a.lift > target ? a.lift - 1 : a.lift
+          return { frame: (a.frame + 1) % FRAMES, lift }
+        }),
+      )
     }
-    const tick = Raster ? await read($, frame) : 0
+    const tick = Raster ? await read($, anim) : { frame: 0, lift: 0 }
     const width = Math.max(0, ...snap.limits.map(l => (NAMES[l.kind] ?? l.kind).length))
     const m = mood(Math.max(0, ...snap.limits.map(l => l.percentUsed)))
 
@@ -537,7 +562,7 @@ export const register: Register = on => {
         {Svg ? (
           <Svg source={mascot(m, e.props.isWorking)} alt={MASCOT_ALT[m]} width={MASCOT_W} height={MASCOT_H} />
         ) : Raster ? (
-          <Raster key="mascot" columns={SPR_W} rows={SPR_H / 2} cells={spriteCells(sprite(m, tick, e.props.isWorking))} />
+          <Raster key="mascot" columns={SPR_W} rows={SPR_H / 2} cells={spriteCells(sprite(m, tick.frame, e.props.isWorking, tick.lift))} />
         ) : (
           <Text color="claude">{FACE[m]}</Text>
         )}

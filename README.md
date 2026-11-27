@@ -18,6 +18,8 @@ Press **Hide** to remove the band. Run `/usage-band` to bring it back (and to hi
 
 ## Working and idle
 
+In the terminal the laptop lives beside the mascot, to its left. When a turn starts Claude pulls it out from behind its body and starts typing; when the turn ends it slides it back and settles into the idle animation.
+
 The mascot switches with the session. While Claude is working it types: the arms tap, and at the top moods it shakes and smokes. When idle it relaxes: it breathes, blinks, glances side to side and gives the odd wave. This is true on desktop (SVG) and in the terminal (colored text cells).
 
 ## Install
