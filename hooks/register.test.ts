@@ -10,6 +10,7 @@ import {
   LAPTOP_OUT,
   sprite,
   spriteCells,
+  cellWords,
   base64,
   SPR_W,
   SPR_H,
@@ -161,4 +162,14 @@ test('no pixel of a face lands on the laptop', async () => {
       }
     }
   }
+})
+
+test('solid cells fill their background so no seam shows between rows', async () => {
+  const ORANGE = 0xd97757
+  const DEFAULT = 0x01000000
+  const blank = '.'.repeat(SPR_W)
+  const solid = 'O' + '.'.repeat(SPR_W - 1)
+  const words = cellWords([solid, solid, blank, blank, blank, blank, blank, blank])
+  expect(words.slice(0, 3)).toEqual([0x20, DEFAULT, ORANGE]) // a space on an orange background
+  for (let i = 0; i < words.length; i += 3) expect(words[i]).not.toBe(0x2588) // never the full-block glyph
 })

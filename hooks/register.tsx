@@ -427,21 +427,26 @@ export const base64 = (bytes: Uint8Array): string => {
 }
 
 // Pack pixel rows into a Raster's cells: a half block holds a pixel above and one below.
-export const spriteCells = (rows: string[]): string => {
+// A cell with a pixel in both halves is filled with its background color, so no seam
+// shows between terminal rows (a glyph does not fill a line's spacing, a background does).
+export const cellWords = (rows: string[]): number[] => {
   const words: number[] = []
   for (let r = 0; r < rows.length; r += 2) {
     for (let x = 0; x < SPR_W; x++) {
       const top = px(rows[r]?.[x])
       const bottom = px(rows[r + 1]?.[x])
       if (top === null && bottom === null) words.push(0x20, DEFAULT, DEFAULT)
-      else if (top !== null && top === bottom) words.push(0x2588, top, DEFAULT)
+      else if (top !== null && top === bottom) words.push(0x20, DEFAULT, top)
       else if (top === null) words.push(0x2584, bottom!, DEFAULT)
       else if (bottom === null) words.push(0x2580, top, DEFAULT)
       else words.push(0x2580, top, bottom)
     }
   }
-  return base64(new Uint8Array(Uint32Array.from(words).buffer))
+  return words
 }
+
+export const spriteCells = (rows: string[]): string =>
+  base64(new Uint8Array(Uint32Array.from(cellWords(rows)).buffer))
 
 // The same moods as text, for the terminal.
 export const FACE: Record<Mood, string> = {
