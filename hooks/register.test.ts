@@ -7,6 +7,11 @@ import {
   MASCOT_ALT,
   mood,
   pill,
+  sprite,
+  spriteCells,
+  base64,
+  SPR_W,
+  SPR_H,
   toggleText,
   tone,
 } from './register'
@@ -76,4 +81,32 @@ test('worried is teary squints, panicking is crying streams', async () => {
   expect(w).not.toContain('stroke-dashoffset')
   expect(w).toContain('#BEE9FF')
   expect(p).toContain('#BEE9FF')
+})
+
+test('sprite fits its canvas in every mood and frame', async () => {
+  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
+    for (let f = 0; f < 12; f++) {
+      const rows = sprite(m, f)
+      expect(rows.length).toBe(SPR_H)
+      for (const row of rows) expect(row.length).toBe(SPR_W)
+    }
+  }
+})
+
+test('sprite moves: arms tap and panicking sheds a different stream', async () => {
+  expect(sprite('focused', 0).join('')).not.toBe(sprite('focused', 2).join(''))
+  expect(sprite('panicking', 0).join('')).not.toBe(sprite('panicking', 1).join(''))
+  expect(sprite('cheerful', 0).join('')).not.toBe(sprite('worried', 0).join(''))
+})
+
+test('base64 matches the known encoding', async () => {
+  expect(base64(Uint8Array.of(77, 97, 110))).toBe('TWFu')
+  expect(base64(Uint8Array.of(77, 97))).toBe('TWE=')
+  expect(base64(Uint8Array.of(77))).toBe('TQ==')
+})
+
+test('sprite cells are three words per cell', async () => {
+  const cells = spriteCells(sprite('cheerful', 0))
+  const bytes = (SPR_W * (SPR_H / 2)) * 12
+  expect(cells.length).toBe(Math.ceil(bytes / 3) * 4)
 })

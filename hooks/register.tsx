@@ -5,6 +5,7 @@ import type { Limit, Snapshot } from '../types'
 
 const snapshot = atom({ plugin: 'usage-band', key: 'snapshot' } as const, null)
 const isHidden = atom({ plugin: 'usage-band', key: 'isHidden' } as const, false)
+const frame = atom({ plugin: 'usage-band', key: 'frame' } as const, 0)
 
 const NAMES: Record<string, string> = {
   five_hour: '5h',
@@ -297,6 +298,110 @@ export const mascot = (m: Mood): string => {
   )
 }
 
+// The terminal mascot: a small flat pixel sprite drawn as colored text cells,
+// two pixels to a cell (a half block), animated from a frame counter.
+export const SPR_W = 16
+export const SPR_H = 8
+
+const PAL: Record<string, number> = {
+  O: 0xd97757,
+  o: 0xd97757,
+  D: 0x2b211c,
+  G: 0x8b9099,
+  g: 0x6e737b,
+  R: 0xe5534b,
+  P: 0xf48fb1,
+  B: 0xbee9ff,
+  b: 0xe6f6ff,
+  N: 0xd97757,
+}
+
+// How many ticks one beat of each mood lasts; the busier the mood, the quicker.
+export const BEAT: Record<Mood, number> = { cheerful: 3, focused: 2, worried: 1, panicking: 1 }
+export const TICK_MS = 150
+const FRAMES = 1200
+
+export const sprite = (m: Mood, frame: number): string[] => {
+  const t = Math.floor(frame / BEAT[m])
+  const phase = t % 2
+  const g: string[][] = Array.from({ length: SPR_H }, () => Array<string>(SPR_W).fill('.'))
+  const ox = 1 + (m === 'panicking' ? (phase === 0 ? -1 : 1) : 0)
+  const put = (x: number, y: number, c: string): void => {
+    const gx = x + ox
+    if (gx >= 0 && gx < SPR_W && y >= 0 && y < SPR_H) g[y]![gx] = c
+  }
+  const fill = (x0: number, x1: number, y0: number, y1: number, c: string): void => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(x, y, c)
+  }
+  fill(2, 11, 0, 5, 'O') // the wide body
+  fill(2, 3, 6, 7, 'O') // legs
+  fill(10, 11, 6, 7, 'O')
+  fill(4, 9, 4, 5, 'G') // laptop lid, its logo, and the keys
+  put(6, 5, m === 'panicking' && phase === 1 ? 'R' : 'o')
+  fill(4, 9, 6, 6, 'g')
+  // arms tapping out of step
+  fill(0, 1, phase === 0 ? 3 : 4, phase === 0 ? 3 : 4, 'O')
+  fill(12, 13, phase === 0 ? 4 : 3, phase === 0 ? 4 : 3, 'O')
+  const blush = (): void => {
+    put(2, 3, 'P')
+    put(11, 3, 'P')
+  }
+  if (m === 'cheerful') {
+    blush()
+    ;[[3, 3], [4, 2], [5, 3], [8, 3], [9, 2], [10, 3]].forEach(([x, y]) => put(x!, y!, 'D'))
+    g[3 - (t % 4)]![SPR_W - 1] = 'N' // a note drifting up
+  } else if (m === 'focused') {
+    blush()
+    const isBlink = t % 12 === 11
+    ;[4, 9].forEach(x => {
+      if (!isBlink) put(x, 2, 'D')
+      put(x, 3, 'D')
+    })
+  } else if (m === 'worried') {
+    ;[[3, 1], [4, 2], [3, 3], [10, 1], [9, 2], [10, 3]].forEach(([x, y]) => put(x!, y!, 'D'))
+    put(3, 4, phase === 0 ? 'B' : 'b')
+    put(10, 4, phase === 0 ? 'b' : 'B')
+  } else {
+    blush()
+    ;[[3, 2], [4, 3], [5, 2], [8, 2], [9, 3], [10, 2]].forEach(([x, y]) => put(x!, y!, 'D'))
+    for (const x of [4, 9]) for (let y = 4; y <= 7; y++) put(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
+  }
+  return g.map(row => row.join(''))
+}
+
+const DEFAULT = 0x01000000
+const px = (c: string | undefined): number | null => (c === undefined || c === '.' ? null : (PAL[c] ?? null))
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+export const base64 = (bytes: Uint8Array): string => {
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i]! << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0)
+    out += B64[(n >> 18) & 63]! + B64[(n >> 12) & 63]!
+    out += i + 1 < bytes.length ? B64[(n >> 6) & 63]! : '='
+    out += i + 2 < bytes.length ? B64[n & 63]! : '='
+  }
+  return out
+}
+
+// Pack pixel rows into a Raster's cells: a half block holds a pixel above and one below.
+export const spriteCells = (rows: string[]): string => {
+  const words: number[] = []
+  for (let r = 0; r < rows.length; r += 2) {
+    for (let x = 0; x < SPR_W; x++) {
+      const top = px(rows[r]?.[x])
+      const bottom = px(rows[r + 1]?.[x])
+      if (top === null && bottom === null) words.push(0x20, DEFAULT, DEFAULT)
+      else if (top !== null && top === bottom) words.push(0x2588, top, DEFAULT)
+      else if (top === null) words.push(0x2584, bottom!, DEFAULT)
+      else if (bottom === null) words.push(0x2580, top, DEFAULT)
+      else words.push(0x2580, top, bottom)
+    }
+  }
+  return base64(new Uint8Array(Uint32Array.from(words).buffer))
+}
+
 // The same moods as text, for the terminal.
 export const FACE: Record<Mood, string> = {
   cheerful: '(^‿^)⌨',
@@ -315,6 +420,14 @@ export const toggleText = (nowHidden: boolean): string =>
   nowHidden ? 'Usage band hidden. Run /usage-band to show it again.' : 'Usage band shown.'
 
 export const register: Register = on => {
+  let timer: { cancel: () => void } | null = null
+
+  on('session.end', async ($, e, next) => {
+    timer?.cancel()
+    timer = null
+    return next(e)
+  })
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'usage-band',
@@ -350,7 +463,13 @@ export const register: Register = on => {
     const table = $.ui.resolve(e)
     const { Box, Text, Button } = table
     // the terminal cannot draw an image: it gets line bars and a text face
-    const Svg = e.surface === 'terminal' ? undefined : 'Svg' in table ? table.Svg : undefined
+    const isTerminal = e.surface === 'terminal'
+    const Svg = isTerminal ? undefined : 'Svg' in table ? table.Svg : undefined
+    const Raster = isTerminal && 'Raster' in table ? table.Raster : undefined
+    if (Raster && !timer) {
+      timer = $.clock.every(TICK_MS, () => update($, frame, n => (n + 1) % FRAMES))
+    }
+    const tick = Raster ? await read($, frame) : 0
     const width = Math.max(0, ...snap.limits.map(l => (NAMES[l.kind] ?? l.kind).length))
     const m = mood(Math.max(0, ...snap.limits.map(l => l.percentUsed)))
 
@@ -392,6 +511,8 @@ export const register: Register = on => {
         </Box>
         {Svg ? (
           <Svg source={mascot(m)} alt={MASCOT_ALT[m]} width={MASCOT_W} height={MASCOT_H} />
+        ) : Raster ? (
+          <Raster key="mascot" columns={SPR_W} rows={SPR_H / 2} cells={spriteCells(sprite(m, tick))} />
         ) : (
           <Text color="claude">{FACE[m]}</Text>
         )}

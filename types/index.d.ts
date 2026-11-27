@@ -3,6 +3,6 @@ export type Snapshot = { limits: Limit[]; usd: number | null }
 
 declare module 'claude-code' {
   interface PluginState {
-    'usage-band': { snapshot: Snapshot | null; isHidden: boolean }
+    'usage-band': { snapshot: Snapshot | null; isHidden: boolean; frame: number }
   }
 }

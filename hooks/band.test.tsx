@@ -19,7 +19,7 @@ const seed = (percentUsed: number) => ({
   usd: 1.23,
 })
 
-test('the terminal draws line bars and a text face', async ($, on) => {
+test('the terminal draws line bars and a pixel sprite of text cells', async ($, on) => {
   on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
   on('state.get', (_, e) => ({
     value: { value: e.key === 'snapshot' ? seed(92) : false, version: 1 },
@@ -29,7 +29,7 @@ test('the terminal draws line bars and a text face', async ($, on) => {
 
   expect((await ui.find({ type: 'Text', text: /5h/ }))?.text).toBe('5h ')
   expect((await ui.find({ type: 'Text', text: /━/ }))?.text).toBeDefined()
-  expect((await ui.find({ type: 'Text', text: /⌨/ }))?.text).toBe('(T_T)⌨')
+  expect(await ui.find({ type: 'Raster' })).toBeDefined()
   expect(await ui.find({ type: 'Svg' })).toBeUndefined()
   await ui.unmount()
 })
