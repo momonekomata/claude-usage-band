@@ -1,6 +1,7 @@
 {
   "name": "usage-band",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "A band above the prompt showing usage, what is left, and when each limit resets.",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "license": "MIT"
 }

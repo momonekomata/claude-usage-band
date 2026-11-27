@@ -25,3 +25,7 @@ The mascot switches with the session. While Claude is working it types: the arms
 ```
 /plugin install usage-band --marketplace momonekomata/claude-usage-band
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
