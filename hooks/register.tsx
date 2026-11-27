@@ -312,7 +312,7 @@ export const mascot = (m: Mood, isWorking = true): string => {
 // pixel, filled with a background color (a glyph would leave gaps wherever a terminal
 // adds line spacing), and the face is real characters on top of the body.
 export const SPR_W = 29
-export const SPR_H = 5
+export const SPR_H = 6
 
 const PAL: Record<string, number> = {
   O: 0xd97757,
@@ -369,56 +369,57 @@ export const sprite = (m: Mood, frame: number, isWorking = true, lift = isWorkin
   // a wide lid (10 by 3 cells reads as a screen, not a tombstone) on a wider keyboard
   if (lift > 0) {
     const lx = 1 - lift
-    for (let x = lx; x <= lx + 9; x++) if (x < 0) for (let y = 1; y <= 3; y++) paint(x, y, 'G')
-    for (let x = lx - 1; x <= lx + 10; x++) if (x < 0) paint(x, 4, 'g')
+    for (let x = lx; x <= lx + 9; x++) if (x < 0) for (let y = 2; y <= 4; y++) paint(x, y, 'G')
+    for (let x = lx - 1; x <= lx + 10; x++) if (x < 0) paint(x, 5, 'g')
     const logo = isTyping && m === 'panicking' && phase === 1 ? 'R' : 'O'
-    for (const x of [lx + 4, lx + 5]) if (x < 0) paint(x, 2, logo)
+    for (const x of [lx + 4, lx + 5]) if (x < 0) paint(x, 3, logo)
   }
-  fill(0, 11, 0, 3, 'O') // the wide body
-  for (const x of [1, 3, 8, 10]) paint(x, 4, 'O') // four legs
+  // the body is five cells tall, so a three-cell eye has a clear row above and below it
+  fill(0, 11, 0, 4, 'O')
+  for (const x of [1, 3, 8, 10]) paint(x, 5, 'O') // four legs
   if (isTyping) {
     // the left hand taps the keys, the right one taps along
-    fill(-2, -1, phase === 0 ? 2 : 3, phase === 0 ? 2 : 3, 'O')
-    fill(12, 13, phase === 0 ? 1 : 2, phase === 0 ? 1 : 2, 'O')
+    fill(-2, -1, phase === 0 ? 3 : 4, phase === 0 ? 3 : 4, 'O')
+    fill(12, 13, phase === 0 ? 2 : 3, phase === 0 ? 2 : 3, 'O')
   } else if (lift > 0) {
     // hauling the laptop out, or tucking it away
-    fill(-2, -1, 2, 2, 'O')
-    fill(12, 13, 2, 2, 'O')
+    fill(-2, -1, 3, 3, 'O')
+    fill(12, 13, 3, 3, 'O')
   } else {
     // arms at rest; now and then the right one waves
-    fill(-2, -1, 2, 2, 'O')
-    const wave = t % 8 === 6 ? 0 : t % 8 === 7 ? 1 : 2
+    fill(-2, -1, 3, 3, 'O')
+    const wave = t % 8 === 6 ? 1 : t % 8 === 7 ? 2 : 3
     fill(12, 13, wave, wave, 'O')
   }
   const blush = (): void => {
-    paint(1, 2, 'P')
-    paint(10, 2, 'P')
+    paint(1, 3, 'P')
+    paint(10, 3, 'P')
   }
   // the eyes are drawn with cells too, so they are as big as the desktop's
   const mark = (pts: number[][], dx = 0): void => pts.forEach(([x, y]) => paint(x! + dx, y!, 'D'))
   if (m === 'cheerful') {
     blush()
     // ^ ^
-    mark([[3, 1], [2, 2], [4, 2], [8, 1], [7, 2], [9, 2]])
-    glyph(14, 3 - (t % 4), '♪', 'O') // a note drifting up
+    mark([[3, 2], [2, 3], [4, 3], [8, 2], [7, 3], [9, 3]])
+    glyph(14, 4 - (t % 5), '♪', 'O') // a note drifting up
   } else if (m === 'focused') {
     blush()
     const isBlink = isWorking ? t % 12 === 11 : t % 6 === 5
     // at rest: glance left and right
     const look = isWorking ? 0 : [0, 0, 1, 1, 0, 0, -1, -1][t % 8]!
     // tall bars; a blink leaves half of each
-    mark(isBlink ? [[3, 2], [8, 2]] : [[3, 1], [3, 2], [8, 1], [8, 2]], look)
+    mark(isBlink ? [[3, 3], [8, 3]] : [[3, 2], [3, 3], [8, 2], [8, 3]], look)
   } else if (m === 'worried') {
-    // > <
+    // > < in the middle three rows, clear of the body's top and bottom edges
     mark([[2, 1], [3, 2], [2, 3], [9, 1], [8, 2], [9, 3]])
-    paint(3, 4, phase === 0 ? 'B' : 'b') // a tear from each eye, down over the legs
-    paint(8, 4, phase === 0 ? 'b' : 'B')
+    paint(3, 5, phase === 0 ? 'B' : 'b') // a tear from each eye, down over the legs
+    paint(8, 5, phase === 0 ? 'b' : 'B')
   } else {
     blush()
     // closed, crying eyes: u u
-    mark([[2, 1], [4, 1], [3, 2], [7, 1], [9, 1], [8, 2]])
+    mark([[2, 2], [4, 2], [3, 3], [7, 2], [9, 2], [8, 3]])
     // streams of tears run down the face and over the legs
-    for (const x of [3, 8]) for (let y = 3; y <= 4; y++) paint(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
+    for (const x of [3, 8]) for (let y = 4; y <= 5; y++) paint(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
   }
   return g
 }

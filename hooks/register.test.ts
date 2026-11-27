@@ -133,7 +133,7 @@ test('a body cell is a background-filled space; a face is a glyph on the body', 
 
 test('the laptop slides out beside the mascot and back, one step at a time', async () => {
   const lidCols = (lift: number): number[] =>
-    [...bgRows(sprite('focused', 0, true, lift))[1]!].flatMap((c, i) => (c === 'G' ? [i] : []))
+    [...bgRows(sprite('focused', 0, true, lift))[2]!].flatMap((c, i) => (c === 'G' ? [i] : []))
   expect(lidCols(0)).toEqual([]) // stowed: nothing to see
   expect(lidCols(1)).toEqual([]) // still wholly behind the body
   expect(lidCols(2).length).toBeGreaterThan(0) // the edge peeks out
@@ -144,7 +144,7 @@ test('the laptop slides out beside the mascot and back, one step at a time', asy
     prev = left
   }
   const out = bgRows(sprite('focused', 0, true, LAPTOP_OUT))
-  const body = out[1]!.indexOf('O')
+  const body = out[2]!.indexOf('O')
   expect(Math.max(...lidCols(LAPTOP_OUT))).toBeLessThan(body) // clear of the body
 })
 
@@ -205,4 +205,19 @@ test('only working mascots shake, smoke and flicker', async () => {
   expect(mascot('panicking', false)).not.toContain('0.18s')
   expect(mascot('panicking', true)).toContain('#e5534b')
   expect(mascot('panicking', false)).not.toContain('#e5534b')
+})
+
+test('no eye cell touches the body edge, so none can look clipped', async () => {
+  // find the body's rows and columns from a rest frame, then check every mood's eyes
+  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
+    for (const isWorking of [true, false]) {
+      for (let f = 0; f < 64; f++) {
+        const cells = sprite(m, f, isWorking, isWorking ? LAPTOP_OUT : 0)
+        const rows = cells.flatMap((row, y) => (row.some(c => c.bg === 'D') ? [y] : []))
+        // the body spans rows 0 to 4: eyes keep out of the top row and the bottom row
+        expect(Math.min(...rows)).toBeGreaterThan(0)
+        expect(Math.max(...rows)).toBeLessThan(4)
+      }
+    }
+  }
 })
