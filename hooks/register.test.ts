@@ -148,6 +148,29 @@ test('the laptop slides out beside the mascot and back, one step at a time', asy
   expect(Math.max(...lidCols(LAPTOP_OUT))).toBeLessThan(body) // clear of the body
 })
 
+test('no eye ever lands on the laptop', async () => {
+  const cols = (cells: ReturnType<typeof sprite>, letter: string): number[] =>
+    cells.flatMap(row => row.flatMap((c, i) => (c.bg === letter ? [i] : [])))
+  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
+    for (const isWorking of [true, false]) {
+      for (let f = 0; f < 64; f++) {
+        const cells = sprite(m, f, isWorking, isWorking ? LAPTOP_OUT : 0)
+        const eyes = cols(cells, 'D')
+        const lid = [...cols(cells, 'G'), ...cols(cells, 'g')]
+        expect(eyes.length).toBeGreaterThan(0)
+        if (lid.length > 0) expect(Math.max(...lid)).toBeLessThan(Math.min(...eyes))
+      }
+    }
+  }
+})
+
+test('the laptop is wider than it is tall', async () => {
+  const cells = sprite('focused', 0, true, LAPTOP_OUT)
+  const lid = cells.map(row => row.filter(c => c.bg === 'G').length)
+  const rows = lid.filter(n => n > 0).length
+  expect(Math.max(...lid)).toBeGreaterThanOrEqual(rows * 3) // a cell is half as wide as tall
+})
+
 test('no face glyph lands on the laptop', async () => {
   for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
     for (const isWorking of [true, false]) {

@@ -311,7 +311,7 @@ export const mascot = (m: Mood, isWorking = true): string => {
 // The terminal mascot: a small flat sprite of colored text cells. One cell is one
 // pixel, filled with a background color (a glyph would leave gaps wherever a terminal
 // adds line spacing), and the face is real characters on top of the body.
-export const SPR_W = 26
+export const SPR_W = 29
 export const SPR_H = 5
 
 const PAL: Record<string, number> = {
@@ -335,8 +335,8 @@ export const IDLE_BEAT = 4
 
 // The laptop sits to the left of the mascot. `lift` is how far it is pulled out:
 // 0 is stowed behind the body, LAPTOP_OUT is open and ready to type on.
-export const LAPTOP_OUT = 9
-const BODY_X = 10 // where the body's own column 0 lands on the canvas
+export const LAPTOP_OUT = 13
+const BODY_X = 13 // where the body's own column 0 lands on the canvas
 
 // One cell: a background color letter ('.' for none), and a glyph in a foreground color.
 export type Cell = { bg: string; ch: string; fg: string }
@@ -365,13 +365,14 @@ export const sprite = (m: Mood, frame: number, isWorking = true, lift = isWorkin
   const fill = (x0: number, x1: number, y0: number, y1: number, bg: string): void => {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) paint(x, y, bg)
   }
-  // the laptop first, and only the part that is out from behind the body (left of it)
+  // the laptop first, and only the part that is out from behind the body (left of it):
+  // a wide lid (10 by 3 cells reads as a screen, not a tombstone) on a wider keyboard
   if (lift > 0) {
     const lx = 1 - lift
-    for (let x = lx; x <= lx + 5; x++) if (x < 0) for (let y = 1; y <= 3; y++) paint(x, y, 'G')
-    for (let x = lx - 1; x <= lx + 6; x++) if (x < 0) paint(x, 4, 'g')
-    const logo = lx + 2
-    if (logo < 0) glyph(logo, 2, '*', isTyping && m === 'panicking' && phase === 1 ? 'R' : 'O')
+    for (let x = lx; x <= lx + 9; x++) if (x < 0) for (let y = 1; y <= 3; y++) paint(x, y, 'G')
+    for (let x = lx - 1; x <= lx + 10; x++) if (x < 0) paint(x, 4, 'g')
+    const logo = isTyping && m === 'panicking' && phase === 1 ? 'R' : 'O'
+    for (const x of [lx + 4, lx + 5]) if (x < 0) paint(x, 2, logo)
   }
   fill(0, 11, 0, 3, 'O') // the wide body
   for (const x of [1, 3, 8, 10]) paint(x, 4, 'O') // four legs
@@ -393,33 +394,30 @@ export const sprite = (m: Mood, frame: number, isWorking = true, lift = isWorkin
     paint(1, 2, 'P')
     paint(10, 2, 'P')
   }
-  const eyes = (ch: string, y: number, dx = 0): void => {
-    glyph(3 + dx, y, ch, 'D')
-    glyph(8 + dx, y, ch, 'D')
-  }
+  // the eyes are drawn with cells too, so they are as big as the desktop's
+  const mark = (pts: number[][], dx = 0): void => pts.forEach(([x, y]) => paint(x! + dx, y!, 'D'))
   if (m === 'cheerful') {
     blush()
-    eyes('^', 2)
+    // ^ ^
+    mark([[3, 1], [2, 2], [4, 2], [8, 1], [7, 2], [9, 2]])
     glyph(14, 3 - (t % 4), '♪', 'O') // a note drifting up
   } else if (m === 'focused') {
     blush()
     const isBlink = isWorking ? t % 12 === 11 : t % 6 === 5
     // at rest: glance left and right
     const look = isWorking ? 0 : [0, 0, 1, 1, 0, 0, -1, -1][t % 8]!
-    if (isBlink) eyes('-', 2, look)
-    else {
-      eyes('█', 1, look)
-      eyes('█', 2, look)
-    }
+    // tall bars; a blink leaves half of each
+    mark(isBlink ? [[3, 2], [8, 2]] : [[3, 1], [3, 2], [8, 1], [8, 2]], look)
   } else if (m === 'worried') {
-    glyph(3, 2, '>', 'D')
-    glyph(8, 2, '<', 'D')
-    paint(3, 3, phase === 0 ? 'B' : 'b') // a tear under each eye
-    paint(8, 3, phase === 0 ? 'b' : 'B')
+    // > <
+    mark([[2, 1], [3, 2], [2, 3], [9, 1], [8, 2], [9, 3]])
+    paint(3, 4, phase === 0 ? 'B' : 'b') // a tear from each eye, down over the legs
+    paint(8, 4, phase === 0 ? 'b' : 'B')
   } else {
     blush()
-    eyes('T', 2)
-    // tears run down the face and over the legs
+    // closed, crying eyes: u u
+    mark([[2, 1], [4, 1], [3, 2], [7, 1], [9, 1], [8, 2]])
+    // streams of tears run down the face and over the legs
     for (const x of [3, 8]) for (let y = 3; y <= 4; y++) paint(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
   }
   return g
@@ -527,7 +525,7 @@ export const register: Register = on => {
       timer = $.clock.every(TICK_MS, () =>
         update($, anim, a => {
           const target = wantsLaptop ? LAPTOP_OUT : 0
-          const lift = a.lift < target ? a.lift + 1 : a.lift > target ? a.lift - 1 : a.lift
+          const lift = a.lift < target ? Math.min(target, a.lift + 2) : Math.max(target, a.lift - 2)
           return { frame: (a.frame + 1) % FRAMES, lift }
         }),
       )
