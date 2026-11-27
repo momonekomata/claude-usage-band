@@ -167,10 +167,14 @@ export const MASCOT_ALT: Record<Mood, string> = {
 }
 
 // A short arm block on one side of the body, tapping the keys.
-const arm = (x: number, begin: string, dur: string): string =>
-  `<g>${prism(soft(x, 26, 7, 8, 1.5), 0, 6, FUR)}` +
-  `<animateTransform attributeName="transform" type="translate" values="0 0;0 3;0 0" dur="${dur}" begin="${begin}" repeatCount="indefinite"/>` +
-  `</g>`
+const arm = (x: number, anim: string): string => `<g>${prism(soft(x, 26, 7, 8, 1.5), 0, 6, FUR)}${anim}</g>`
+
+const tap = (begin: string, dur: string): string =>
+  `<animateTransform attributeName="transform" type="translate" values="0 0;0 3;0 0" dur="${dur}" begin="${begin}" repeatCount="indefinite"/>`
+
+// Idle: the right arm lifts in a little wave now and then, the left rests.
+const WAVE =
+  `<animateTransform attributeName="transform" type="translate" values="0 0;0 0;0 -6;0 -3;0 -6;0 -3;0 0;0 0" keyTimes="0;0.55;0.62;0.7;0.78;0.86;0.93;1" dur="7s" repeatCount="indefinite"/>`
 
 const drop = (x: number, begin: string, dur: string): string =>
   `<path d="M${x} 4 q3 5 0 7 q-3 -2 0 -7z" fill="${SWEAT}">` +
@@ -243,10 +247,10 @@ const eyes = (m: Mood): string => {
   )
 }
 
-const logo = (m: Mood): string => {
-  const color = m === 'panicking' ? '#e5534b' : ORANGE
+const logo = (m: Mood, isWorking: boolean): string => {
+  const color = isWorking && m === 'panicking' ? '#e5534b' : ORANGE
   const pulse =
-    m === 'panicking'
+    isWorking && m === 'panicking'
       ? `<animate attributeName="opacity" values="1;0.3;1" dur="0.5s" repeatCount="indefinite"/>`
       : ''
   return (
@@ -256,11 +260,12 @@ const logo = (m: Mood): string => {
   )
 }
 
-export const mascot = (m: Mood): string => {
+export const mascot = (m: Mood, isWorking = true): string => {
   const dur = TYPING[m]
   const half = `-${parseFloat(dur) / 2}s`
+  // working: typing, shaking, smoking; idle: breathing, waving, looking about
   const shake =
-    m === 'panicking'
+    isWorking && m === 'panicking'
       ? `<animateTransform attributeName="transform" type="translate" values="0 0;-1 0;1 0;0 0" dur="0.18s" repeatCount="indefinite"/>`
       : ''
   const extras =
@@ -269,7 +274,7 @@ export const mascot = (m: Mood): string => {
       : m === 'worried'
         ? drop(74, '0s', '1.6s')
         : m === 'panicking'
-          ? drop(74, '0s', '0.9s') + drop(8, '0.45s', '0.9s') + puff('0s') + puff('0.8s')
+          ? drop(74, '0s', '0.9s') + drop(8, '0.45s', '0.9s') + (isWorking ? puff('0s') + puff('0.8s') : '')
           : ''
   // back row of legs first, then the body, then the front row
   const legs = (z0: number): string =>
@@ -277,18 +282,23 @@ export const mascot = (m: Mood): string => {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${MASCOT_W}" height="${MASCOT_H}" viewBox="6 0 ${MASCOT_W} ${MASCOT_H}">` +
     `<g>${shake}` +
+    (isWorking
+      ? ''
+      : `<animateTransform attributeName="transform" type="translate" values="0 0;0 -1.5;0 0" dur="2.6s" repeatCount="indefinite"/>`) +
     `<ellipse cx="42" cy="62" rx="34" ry="3" fill="#000" fill-opacity="0.14"/>` +
     legs(4) +
-    arm(8, half, dur) +
+    arm(8, isWorking ? tap(half, dur) : '') +
     // a wide, shallow body with its corners cut
     prism(soft(15, 16, 50, 30, 3), 0, 8, FUR) +
-    arm(65, '0s', dur) +
+    arm(65, isWorking ? tap('0s', dur) : WAVE) +
     legs(0) +
-    eyes(m) +
+    (!isWorking && m === 'focused'
+      ? `<g>${eyes(m)}<animateTransform attributeName="transform" type="translate" values="0 0;0 0;3 0;3 0;-3 0;-3 0;0 0" keyTimes="0;0.2;0.3;0.5;0.6;0.8;1" dur="8s" repeatCount="indefinite"/></g>`
+      : eyes(m)) +
     // laptop in front: keyboard base running back toward Claude, lid facing us
     box(27, 50, 26, 3, -6, 10, KEYS) +
     box(30, 40, 20, 10, -6, 2, LID) +
-    logo(m) +
+    logo(m, isWorking) +
     (m === 'panicking'
       ? stream(EYE_L) + stream(EYE_R) + drip(EYE_L, '0s') + drip(EYE_R, '-0.35s')
       : '') +
@@ -321,11 +331,16 @@ export const BEAT: Record<Mood, number> = { cheerful: 3, focused: 2, worried: 1,
 export const TICK_MS = 150
 const FRAMES = 1200
 
-export const sprite = (m: Mood, frame: number): string[] => {
-  const t = Math.floor(frame / BEAT[m])
+// Idle beats are slow and the same for every mood.
+export const IDLE_BEAT = 4
+
+export const sprite = (m: Mood, frame: number, isWorking = true): string[] => {
+  const t = Math.floor(frame / (isWorking ? BEAT[m] : IDLE_BEAT))
   const phase = t % 2
   const g: string[][] = Array.from({ length: SPR_H }, () => Array<string>(SPR_W).fill('.'))
-  const ox = 1 + (m === 'panicking' ? (phase === 0 ? -1 : 1) : 0)
+  const ox = 1 + (isWorking && m === 'panicking' ? (phase === 0 ? -1 : 1) : 0)
+  // idle: the body breathes, sinking a pixel on the slow beat (the laptop and legs stay)
+  const by = !isWorking && t % 4 >= 2 ? 1 : 0
   const put = (x: number, y: number, c: string): void => {
     const gx = x + ox
     if (gx >= 0 && gx < SPR_W && y >= 0 && y < SPR_H) g[y]![gx] = c
@@ -333,37 +348,47 @@ export const sprite = (m: Mood, frame: number): string[] => {
   const fill = (x0: number, x1: number, y0: number, y1: number, c: string): void => {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(x, y, c)
   }
-  fill(2, 11, 0, 5, 'O') // the wide body
+  fill(2, 11, by, 5 + by, 'O') // the wide body
   fill(2, 3, 6, 7, 'O') // legs
   fill(10, 11, 6, 7, 'O')
   fill(4, 9, 4, 5, 'G') // laptop lid, its logo, and the keys
-  put(6, 5, m === 'panicking' && phase === 1 ? 'R' : 'o')
+  put(6, 5, isWorking && m === 'panicking' && phase === 1 ? 'R' : 'o')
   fill(4, 9, 6, 6, 'g')
-  // arms tapping out of step
-  fill(0, 1, phase === 0 ? 3 : 4, phase === 0 ? 3 : 4, 'O')
-  fill(12, 13, phase === 0 ? 4 : 3, phase === 0 ? 4 : 3, 'O')
-  const blush = (): void => {
-    put(2, 3, 'P')
-    put(11, 3, 'P')
+  if (isWorking) {
+    // arms tapping out of step
+    fill(0, 1, phase === 0 ? 3 : 4, phase === 0 ? 3 : 4, 'O')
+    fill(12, 13, phase === 0 ? 4 : 3, phase === 0 ? 4 : 3, 'O')
+  } else {
+    // arms at rest; now and then the right one waves
+    fill(0, 1, 4 + by, 4 + by, 'O')
+    const wave = t % 8 === 6 ? 2 : t % 8 === 7 ? 3 : 4 + by
+    fill(12, 13, wave, wave, 'O')
   }
+  const blush = (): void => {
+    put(2, 3 + by, 'P')
+    put(11, 3 + by, 'P')
+  }
+  const dot = (pts: number[][], c: string): void => pts.forEach(([x, y]) => put(x!, y! + by, c))
   if (m === 'cheerful') {
     blush()
-    ;[[3, 3], [4, 2], [5, 3], [8, 3], [9, 2], [10, 3]].forEach(([x, y]) => put(x!, y!, 'D'))
+    dot([[3, 3], [4, 2], [5, 3], [8, 3], [9, 2], [10, 3]], 'D')
     g[3 - (t % 4)]![SPR_W - 1] = 'N' // a note drifting up
   } else if (m === 'focused') {
     blush()
-    const isBlink = t % 12 === 11
-    ;[4, 9].forEach(x => {
-      if (!isBlink) put(x, 2, 'D')
-      put(x, 3, 'D')
-    })
+    const isBlink = isWorking ? t % 12 === 11 : t % 6 === 5
+    // idle: glance left and right
+    const look = isWorking ? 0 : [0, 0, 1, 1, 0, 0, -1, -1][t % 8]!
+    for (const x of [4, 9]) {
+      if (!isBlink) dot([[x + look, 2]], 'D')
+      dot([[x + look, 3]], 'D')
+    }
   } else if (m === 'worried') {
-    ;[[3, 1], [4, 2], [3, 3], [10, 1], [9, 2], [10, 3]].forEach(([x, y]) => put(x!, y!, 'D'))
+    dot([[3, 1], [4, 2], [3, 3], [10, 1], [9, 2], [10, 3]], 'D')
     put(3, 4, phase === 0 ? 'B' : 'b')
     put(10, 4, phase === 0 ? 'b' : 'B')
   } else {
     blush()
-    ;[[3, 2], [4, 3], [5, 2], [8, 2], [9, 3], [10, 2]].forEach(([x, y]) => put(x!, y!, 'D'))
+    dot([[3, 2], [4, 3], [5, 2], [8, 2], [9, 3], [10, 2]], 'D')
     for (const x of [4, 9]) for (let y = 4; y <= 7; y++) put(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
   }
   return g.map(row => row.join(''))
@@ -510,9 +535,9 @@ export const register: Register = on => {
           </Box>
         </Box>
         {Svg ? (
-          <Svg source={mascot(m)} alt={MASCOT_ALT[m]} width={MASCOT_W} height={MASCOT_H} />
+          <Svg source={mascot(m, e.props.isWorking)} alt={MASCOT_ALT[m]} width={MASCOT_W} height={MASCOT_H} />
         ) : Raster ? (
-          <Raster key="mascot" columns={SPR_W} rows={SPR_H / 2} cells={spriteCells(sprite(m, tick))} />
+          <Raster key="mascot" columns={SPR_W} rows={SPR_H / 2} cells={spriteCells(sprite(m, tick, e.props.isWorking))} />
         ) : (
           <Text color="claude">{FACE[m]}</Text>
         )}

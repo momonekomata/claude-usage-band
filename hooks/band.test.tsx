@@ -21,6 +21,7 @@ const seed = (percentUsed: number) => ({
 
 test('the terminal draws line bars and a pixel sprite of text cells', async ($, on) => {
   on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
+  on('clock.every', () => ({ value: undefined }))
   on('state.get', (_, e) => ({
     value: { value: e.key === 'snapshot' ? seed(92) : false, version: 1 },
   }))
@@ -36,6 +37,7 @@ test('the terminal draws line bars and a pixel sprite of text cells', async ($, 
 
 test('the desktop draws a pill bar and the mascot image', async ($, on) => {
   on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
+  on('clock.every', () => ({ value: undefined }))
   on('state.get', (_, e) => ({
     value: { value: e.key === 'snapshot' ? seed(40) : false, version: 1 },
   }))
@@ -45,4 +47,25 @@ test('the desktop draws a pill bar and the mascot image', async ($, on) => {
   expect(await ui.find({ type: 'Svg' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /⌨/ })).toBeUndefined()
   await ui.unmount()
+})
+
+test('the band tells working from idle on both surfaces', async ($, on) => {
+  on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
+  on('clock.every', () => ({ value: undefined }))
+  on('state.get', (_, e) => ({
+    value: { value: e.key === 'snapshot' ? seed(40) : false, version: 1 },
+  }))
+
+  const cells: string[] = []
+  const svgs: string[] = []
+  for (const isWorking of [true, false]) {
+    const t = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isWorking } })
+    cells.push(JSON.stringify(await t.find({ type: 'Raster' })))
+    await t.unmount()
+    const d = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, isWorking } })
+    svgs.push(JSON.stringify((await d.findAll({ type: 'Svg' })).at(-1)))
+    await d.unmount()
+  }
+  expect(cells[0]).not.toBe(cells[1])
+  expect(svgs[0]).not.toBe(svgs[1])
 })

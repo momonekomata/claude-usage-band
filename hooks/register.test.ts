@@ -110,3 +110,24 @@ test('sprite cells are three words per cell', async () => {
   const bytes = (SPR_W * (SPR_H / 2)) * 12
   expect(cells.length).toBe(Math.ceil(bytes / 3) * 4)
 })
+
+test('idle differs from working, in the sprite and on desktop', async () => {
+  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
+    expect(sprite(m, 0, true).join('')).not.toBe(sprite(m, 0, false).join(''))
+    expect(mascot(m, true)).not.toBe(mascot(m, false))
+  }
+})
+
+test('idle sprite breathes, blinks and waves over time', async () => {
+  const seen = new Set<string>()
+  for (let f = 0; f < 128; f += 4) seen.add(sprite('focused', f, false).join(''))
+  expect(seen.size).toBeGreaterThan(5)
+  for (let f = 0; f < 128; f++) for (const row of sprite('focused', f, false)) expect(row.length).toBe(SPR_W)
+})
+
+test('only working mascots shake, smoke and flicker', async () => {
+  expect(mascot('panicking', true)).toContain('0.18s')
+  expect(mascot('panicking', false)).not.toContain('0.18s')
+  expect(mascot('panicking', true)).toContain('#e5534b')
+  expect(mascot('panicking', false)).not.toContain('#e5534b')
+})

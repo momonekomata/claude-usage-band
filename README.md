@@ -16,6 +16,10 @@ In the desktop app and VS Code the bars are rounded pills, and the little orange
 
 Press **Hide** to remove the band. Run `/usage-band` to bring it back (and to hide it again). The choice lasts for the session.
 
+## Working and idle
+
+The mascot switches with the session. While Claude is working it types: the arms tap, and at the top moods it shakes and smokes. When idle it relaxes: it breathes, blinks, glances side to side and gives the odd wave. This is true on desktop (SVG) and in the terminal (colored text cells).
+
 ## Install
 
 ```
