@@ -349,7 +349,8 @@ export const register: Register = on => {
     const now = await $.clock.now()
     const table = $.ui.resolve(e)
     const { Box, Text, Button } = table
-    const Svg = 'Svg' in table ? table.Svg : undefined
+    // the terminal cannot draw an image: it gets line bars and a text face
+    const Svg = e.surface === 'terminal' ? undefined : 'Svg' in table ? table.Svg : undefined
     const width = Math.max(0, ...snap.limits.map(l => (NAMES[l.kind] ?? l.kind).length))
     const m = mood(Math.max(0, ...snap.limits.map(l => l.percentUsed)))
 
