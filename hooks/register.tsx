@@ -99,7 +99,7 @@ export type Mood = 'cheerful' | 'focused' | 'worried' | 'panicking'
 export const mood = (percentUsed: number): Mood =>
   percentUsed >= 85 ? 'panicking' : percentUsed >= 60 ? 'worried' : percentUsed >= 30 ? 'focused' : 'cheerful'
 
-export const MASCOT_W = 84
+export const MASCOT_W = 88
 export const MASCOT_H = 66
 
 const ORANGE = '#D97757'
@@ -166,7 +166,7 @@ export const MASCOT_ALT: Record<Mood, string> = {
 }
 
 // A short arm block on one side of the body, tapping the keys.
-const arm = (x: number, anim: string): string => `<g>${prism(soft(x, 26, 7, 8, 1.5), 0, 6, FUR)}${anim}</g>`
+const arm = (x: number, anim: string): string => `<g>${prism(soft(x, 24, 11, 11, 2), 0, 6, FUR)}${anim}</g>`
 
 const tap = (begin: string, dur: string): string =>
   `<animateTransform attributeName="transform" type="translate" values="0 0;0 3;0 0" dur="${dur}" begin="${begin}" repeatCount="indefinite"/>`
@@ -286,14 +286,14 @@ export const mascot = (m: Mood, isWorking = true): string => {
   const legs = (z0: number): string =>
     [18, 24, 54, 60].map(x => box(x, 46, 4, 12, z0, 4, FUR)).join('')
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${MASCOT_W}" height="${MASCOT_H}" viewBox="6 0 ${MASCOT_W} ${MASCOT_H}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${MASCOT_W}" height="${MASCOT_H}" viewBox="2 0 ${MASCOT_W} ${MASCOT_H}">` +
     `<g>${shake}` +
     (isWorking
       ? ''
       : `<animateTransform attributeName="transform" type="translate" values="0 0;0 -1.5;0 0" dur="2.6s" repeatCount="indefinite"/>`) +
     `<ellipse cx="42" cy="62" rx="34" ry="3" fill="#000" fill-opacity="0.14"/>` +
     legs(4) +
-    arm(8, isWorking ? tap(half, dur) : '') +
+    arm(4, isWorking ? tap(half, dur) : '') +
     // a wide, shallow body with its corners cut
     prism(soft(15, 16, 50, 30, 3), 0, 8, FUR) +
     arm(65, isWorking ? tap('0s', dur) : WAVE) +
@@ -319,11 +319,11 @@ export const mascot = (m: Mood, isWorking = true): string => {
 // fill a terminal's line spacing and a background does. Detail inside the body comes from
 // blending: a shape that covers part of a cell tints it by that much, so eyes, tears and
 // blush can move by less than a cell. Glyphs are only used where they stand alone.
-export const SPR_W = 32
+export const SPR_W = 37
 export const SPR_H = 7
-const BODY_W = 14
+const BODY_W = 16
 const BODY_H = 5
-const BODY_X = 12
+const BODY_X = 13
 const BODY_Y = 1
 const GROUND = BODY_Y + BODY_H
 
@@ -487,46 +487,45 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
   for (let r = 0; r < BODY_H; r++) {
     for (let x = x0; x <= x1; x++) paint(x, by + r, x === x1 ? mix(rowTint[r]!, K.shade, 0.1) : rowTint[r]!)
   }
-  for (const x of isSquashed ? [0, 3, 10, 13] : [1, 3, 10, 12]) paint(BODY_X + x, GROUND + dy, mix(K.orange, K.shade, 0.2))
+  for (const x of isSquashed ? [0, 3, 12, 15] : [1, 3, 12, 14]) paint(BODY_X + x, GROUND + dy, mix(K.orange, K.shade, 0.2))
 
-  // ---- arms: half a cell thick, so they move in half rows ----
-  const rest = 2 * (by + 2) + 1
-  let armL = rest
-  let armR = rest
+  // ---- arms: a whole cell thick and three cells long. They move a row at a time,
+  // and pull in by a cell to shiver ----
+  const rest = by + 2
+  const flail = [0, 1, 2, 3, 2, 1]
+  let rowL = rest
+  let rowR = rest
+  let lenL = 3
+  let lenR = 3
   if (isTyping) {
-    armL = 2 * (by + 4) + (beat === 0 ? 1 : 0)
-    if (m === 'cheerful') armR = rest - [0, 1, 2, 1][Math.floor(t * 5) % 4]!
-    else if (m === 'focused') armR = 2 * (by + 4) + (beat === 0 ? 0 : 1)
-    else if (m === 'worried') armR = 2 * (by + 1) + (Math.floor(t * 10) % 2)
-    else armR = 2 * by + [0, 1, 2, 3, 2, 1][Math.floor(t * 14) % 6]!
+    rowL = by + (beat === 0 ? 4 : 3) // down on a key, then up
+    if (m === 'cheerful') rowR = rest - [0, 1, 0, -1][Math.floor(t * 4) % 4]!
+    else if (m === 'focused') rowR = by + (beat === 0 ? 3 : 4)
+    else if (m === 'worried') {
+      rowR = by + 1
+      lenR = 3 - (Math.floor(t * 10) % 2)
+    } else rowR = by + flail[Math.floor(t * 12) % 6]!
   } else if (!isIdle) {
-    armL = 2 * (by + 4) + 1
+    rowL = by + 4
   } else if (m === 'cheerful') {
-    const swing = Math.round(2 * wave(t, 1.6))
-    armL = rest + swing
-    armR = rest - swing
+    const swing = Math.round(wave(t, 1.6))
+    rowL = rest + swing
+    rowR = rest - swing
   } else if (m === 'focused') {
-    const breath = wave(t, 3.2) > 0.3 ? -1 : 0
-    armL = rest + breath
+    // now and then the right arm goes up and waves
     const hi = t % 8
-    armR =
-      hi < 0.3
-        ? rest - Math.round(4 * smooth(hi / 0.3))
-        : hi < 1.5
-          ? rest - 4 - (Math.floor(hi * 7) % 2)
-          : hi < 1.8
-            ? rest - Math.round(4 * (1 - smooth((hi - 1.5) / 0.3)))
-            : rest + breath
+    rowR = hi < 0.15 ? rest - 1 : hi < 1.5 ? by + (Math.floor(hi * 5) % 2) : hi < 1.65 ? rest - 1 : rest
   } else if (m === 'worried') {
-    armL = 2 * (by + 1) + 1 + (Math.floor(t * 9) % 2)
-    armR = 2 * (by + 1) + 1 + (Math.floor(t * 9 + 1) % 2)
+    rowL = by + 1
+    rowR = by + 1
+    lenL = 3 - (Math.floor(t * 9) % 2)
+    lenR = 3 - (Math.floor(t * 9 + 1) % 2)
   } else {
-    armL = 2 * by + 1 + [0, 1, 2, 3, 2, 1][Math.floor(t * 10) % 6]!
-    armR = 2 * by + 1 + [0, 1, 2, 3, 2, 1][Math.floor(t * 10 + 3) % 6]!
+    rowL = by + flail[Math.floor(t * 8) % 6]!
+    rowR = by + flail[Math.floor(t * 8 + 3) % 6]!
   }
-  for (const [x, h] of [[x0 - 2, armL], [x1 + 1, armR]] as const) {
-    for (const ax of [x, x + 1]) glyph(ax, Math.floor(h / 2), h % 2 === 0 ? '▀' : '▄', K.orange)
-  }
+  for (let i = 1; i <= lenL; i++) paint(x0 - i, rowL, rowTint[rowL - by] ?? K.orange)
+  for (let i = 1; i <= lenR; i++) paint(x1 + i, rowR, rowTint[rowR - by] ?? K.orange)
 
   // ---- face ----
   // An open eye is solid black, three cells wide and two rows tall, with a white
@@ -555,21 +554,22 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
       }
     })
   }
-  const roundX = [bx + 2, bx + 9] // the left column of each three-cell round eye
-  const lineX = [bx + 2, bx + 8] // the left column of each four-cell line eye
+  const roundX = [bx + 2, bx + 11] // the left column of each three-cell open eye
+  const lineX = [bx + 2, bx + 10] // the left column of each four-cell line eye
+  const wideX = [bx + 1, bx + 11] // the same, set farther apart: smiling and crying
   const rosy = (alpha: number): void => {
-    for (const cu of [bx + 1.7, bx + 12.3]) shape(oval(cu, V0 + 4.8, 1.6, 1.0), K.pink, alpha)
+    for (const cu of [bx + 1.7, bx + BODY_W - 1.7]) shape(oval(cu, V0 + 4.8, 1.6, 1.0), K.pink, alpha)
   }
   if (m === 'cheerful') {
     rosy(0.55 + 0.15 * wave(t, 1.6))
     // bright round eyes that squeeze into happy arches now and then, and on every hop
     const isBeaming = t % 2.4 >= 1.9 || dy !== 0 || isSquashed
-    if (isBeaming) for (const x of lineX) lineEye(['1001'], x)
+    if (isBeaming) for (const x of wideX) lineEye(['1001'], x)
     else for (const x of roundX) roundEye(x, 0, 2)
     for (const i of [0, 1]) {
       const p = (t / 1.8 + i * 0.5) % 1
       const row = Math.round(by + 2 - p * (by + 2))
-      glyph(29 + i + Math.round(0.6 * Math.sin(p * 9 + i * 2)), row, i === 0 ? '♪' : '♫', mix(K.orange, K.pink, p))
+      glyph(SPR_W - 3 + i + Math.round(0.6 * Math.sin(p * 9 + i * 2)), row, i === 0 ? '♪' : '♫', mix(K.orange, K.pink, p))
     }
   } else if (m === 'focused') {
     rosy(0.5)
@@ -588,13 +588,13 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
     // a tear beads at the outer corner of each eye
     const bead = wave(t, 0.7) > 0 ? '●' : '•'
     glyph(bx + 1, by + 3, bead, K.bead)
-    glyph(bx + 12, by + 3, bead, K.bead)
+    glyph(bx + BODY_W - 2, by + 3, bead, K.bead)
     // and a drop of sweat runs down the side of the head
     const fall = (t % 2.2) / 1.3
-    if (fall < 1) shape(oval(bx + 13.5, 2 * by + 1 + 6 * fall * fall, 0.5, 1), K.sweat, 0.95)
+    if (fall < 1) shape(oval(bx + BODY_W - 0.5, 2 * by + 1 + 6 * fall * fall, 0.5, 1), K.sweat, 0.95)
   } else {
     rosy(0.5)
-    for (const x of lineX) {
+    for (const x of wideX) {
       // eyes squeezed shut, a stream of tears pouring from under each
       shape(
         (u, v) => v > V0 + 2 && Math.abs(u - x - 2) < 0.95 + 0.05 * Math.sin(v * 1.5 - t * 9),
@@ -602,11 +602,11 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
         0.95,
       )
       lineEye(['0110'], x)
-      for (const [i, col] of [[0, x], [1, x + 3]] as const) {
+      for (const [i, col] of [[0, x - 1], [1, x + 4]] as const) {
         glyph(col, GROUND + dy, ['.', '·', '˙', ' '][Math.floor(t * 8 + i * 2) % 4]!, K.tear)
       }
     }
-    if (isTyping && Math.floor(t * 4) % 2 === 0) for (const x of [6, 7]) glyph(bx + x, by - 1, '!', K.red)
+    if (isTyping && Math.floor(t * 4) % 2 === 0) for (const x of [7, 8]) glyph(bx + x, by - 1, '!', K.red)
   }
   return g
 }

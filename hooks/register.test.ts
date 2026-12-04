@@ -214,7 +214,7 @@ test('open eyes are solid black with a white highlight, and > < is wider than it
     expect(cells.flat().filter(c => c.bg === BLACK).length).toBe(12)
   }
   const dark = glyphs('worried', 1).filter(c => (c.ch === '▀' || c.ch === '▄') && c.fg === BLACK)
-  const left = dark.filter(c => c.x < 19)
+  const left = dark.filter(c => c.x < 21)
   const wide = Math.max(...left.map(c => c.x)) - Math.min(...left.map(c => c.x)) + 1
   const halves = new Set(left.map(c => c.y * 2 + (c.ch === '▄' ? 1 : 0)))
   expect(dark.length).toBe(left.length * 2)
@@ -228,12 +228,44 @@ test('no eye has a grey rim: every dark cell on the body is the one black', asyn
     for (const [isWorking, lift] of STATES) {
       for (const t of times(9)) {
         const murky = sprite(m, t, isWorking, lift)
-          .flatMap(row => row.slice(12)) // the body; the laptop stays left of it
+          .flatMap(row => row.slice(13)) // the body; the laptop stays left of it
           .filter(c => c.bg !== null && c.bg >> 16 < 0x90 && c.bg !== BLACK)
         expect(murky.length).toBe(0)
       }
     }
   }
+})
+
+test('the body is wider than it is tall, with thick arms three cells long', async () => {
+  for (const m of MOODS) {
+    // 3.3 seconds in, no mood is leaning, hopping or shaking
+    const cells = sprite(m, 3.3, false)
+    const body = filled(cells).filter(row => row.slice(13, 29) === '#'.repeat(16))
+    expect(body.length).toBe(5)
+    // a column is half as wide as a row is tall
+    expect(16).toBeGreaterThan(body.length * 2)
+    // each arm is whole painted cells, three long (two while it shivers), on one row
+    for (const [from, to] of [[10, 13], [29, 32]] as const) {
+      const arm = cells.map(row => row.slice(from, to).filter(c => c.bg !== null).length)
+      expect(arm.filter(n => n > 0).length).toBe(1)
+      expect(Math.max(...arm)).toBeGreaterThanOrEqual(2)
+    }
+    // no half block is left on an arm: the only ones are the black line eyes
+    expect(cells.flat().some(c => (c.ch === '▀' || c.ch === '▄') && c.fg !== BLACK)).toBe(false)
+  }
+})
+
+test('the smiling and crying eyes sit farther apart than the worried ones', async () => {
+  // the columns between the two line eyes, read from their half blocks
+  const gap = (cells: ReturnType<typeof sprite>): number => {
+    const xs = cells.flatMap(row => row.flatMap((c, x) => ((c.ch === '▀' || c.ch === '▄') && c.fg === BLACK ? [x] : [])))
+    const leftEnd = Math.max(...xs.filter(x => x < 21))
+    const rightStart = Math.min(...xs.filter(x => x >= 21))
+    return rightStart - leftEnd - 1
+  }
+  const worried = gap(sprite('worried', 1, false))
+  expect(gap(sprite('panicking', 1, false))).toBeGreaterThan(worried)
+  expect(gap(sprite('cheerful', 2, false))).toBeGreaterThan(worried) // 2s in: beaming
 })
 
 test('the desktop eyes are round with highlights, and its > < is wider than tall', async () => {
