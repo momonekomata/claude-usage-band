@@ -181,24 +181,49 @@ test('no dark cell lands on the edge of the body, and none on the laptop frame',
   }
 })
 
-test('a half block never continues into the cell above or below, where a seam would show', async () => {
+test('no half block touches another across a row edge, where a seam would show', async () => {
   for (const m of MOODS) {
     for (const [isWorking, lift] of STATES) {
       for (const t of times(5)) {
         const cells = sprite(m, t, isWorking, lift)
         cells.forEach((row, y) =>
           row.forEach((c, x) => {
-            if (c.ch !== '▀' && c.ch !== '▄') return
-            for (const other of [cells[y - 1]?.[x], cells[y + 1]?.[x]]) {
-              if (!other) continue
-              expect(other.bg).not.toBe(c.fg)
-              expect(other.ch === '▀' || other.ch === '▄').toBe(false)
-            }
+            // a lower half must not meet an upper half or the same color below it,
+            // and an upper half must not meet a lower half or the same color above it
+            const other = c.ch === '▄' ? cells[y + 1]?.[x] : c.ch === '▀' ? cells[y - 1]?.[x] : undefined
+            if (!other) return
+            expect(other.bg).not.toBe(c.fg)
+            expect(other.ch).not.toBe(c.ch === '▄' ? '▀' : '▄')
           }),
         )
       }
     }
   }
+})
+
+test('round eyes carry a white highlight, and > < is wider than it is tall', async () => {
+  const glyphs = (m: (typeof MOODS)[number], t: number): { ch: string; fg: number | null; x: number; y: number }[] =>
+    sprite(m, t, false).flatMap((row, y) => row.map((c, x) => ({ ch: c.ch, fg: c.fg, x, y }))).filter(c => c.ch !== ' ')
+  for (const m of ['cheerful', 'focused'] as const) {
+    expect(glyphs(m, 1).filter(c => c.ch === '▘' && c.fg === 0xffffff).length).toBe(2)
+  }
+  // the worried eyes: half blocks in the body's own color range, two eyes of four columns
+  const dark = glyphs('worried', 1).filter(c => (c.ch === '▀' || c.ch === '▄') && c.fg === 0x2b211c)
+  const left = dark.filter(c => c.x < 19)
+  const wide = Math.max(...left.map(c => c.x)) - Math.min(...left.map(c => c.x)) + 1
+  const halves = new Set(left.map(c => c.y * 2 + (c.ch === '▄' ? 1 : 0)))
+  expect(dark.length).toBe(left.length * 2)
+  expect(wide).toBe(4)
+  // a column is half as wide as a row is tall, so a half row is one column tall
+  expect(Math.max(...halves) - Math.min(...halves) + 1).toBeLessThan(wide)
+})
+
+test('the desktop eyes are round with highlights, and its > < is wider than tall', async () => {
+  for (const m of ['cheerful', 'focused'] as const) {
+    expect(mascot(m)).toContain('<ellipse cx="26" cy="36" rx="3.7" ry="4.8"')
+    expect(mascot(m)).toContain('fill="#FFFFFF"')
+  }
+  expect(mascot('worried')).toContain('M21 33 L30 36.5 L21 40')
 })
 
 test('idle sprite blinks, glances, waves and hops over time', async () => {

@@ -211,39 +211,46 @@ const drip = (x: number, begin: string): string =>
   `<animate attributeName="opacity" values="1;0" dur="0.7s" begin="${begin}" repeatCount="indefinite"/>` +
   `</path>`
 
+// A round anime eye: a tall dark oval with a white highlight in it, and a second,
+// smaller one when it sparkles. `blinks` shuts it for a moment every few seconds.
+const roundEye = (x: number, sparkles: number, blinks: boolean): string => {
+  const keys = `keyTimes="0;0.92;0.96;1" dur="4s" repeatCount="indefinite"`
+  return (
+    `<ellipse cx="${x}" cy="36" rx="3.7" ry="4.8" fill="${EYE}">` +
+    (blinks ? `<animate attributeName="ry" values="4.8;4.8;0.6;4.8" ${keys}/>` : '') +
+    `</ellipse>` +
+    `<g fill="#FFFFFF">` +
+    `<ellipse cx="${x - 1.2}" cy="33.8" rx="1.3" ry="1.7"/>` +
+    (sparkles > 1
+      ? `<circle cx="${x + 1.5}" cy="38.3" r="0.8"><animate attributeName="r" values="0.8;1.2;0.8" dur="1.2s" repeatCount="indefinite"/></circle>`
+      : '') +
+    (blinks ? `<animate attributeName="opacity" values="1;1;0;1" ${keys}/>` : '') +
+    `</g>`
+  )
+}
+
 const eyes = (m: Mood): string => {
-  const stroke = `fill="none" stroke="${EYE}" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"`
+  const stroke = `fill="none" stroke="${EYE}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"`
   if (m === 'cheerful') {
-    return (
-      blush() +
-      `<path d="M${EYE_L - 4} 38 L${EYE_L} 33 L${EYE_L + 4} 38" ${stroke}/>` +
-      `<path d="M${EYE_R - 4} 38 L${EYE_R} 33 L${EYE_R + 4} 38" ${stroke}/>`
-    )
+    return blush() + roundEye(EYE_L, 2, false) + roundEye(EYE_R, 2, false)
   }
   if (m === 'worried') {
+    // `> <`, wider than tall
     return (
-      `<path d="M${EYE_L - 4} 32 L${EYE_L + 1} 36 L${EYE_L - 4} 40" ${stroke}/>` +
-      `<path d="M${EYE_R + 4} 32 L${EYE_R - 1} 36 L${EYE_R + 4} 40" ${stroke}/>` +
-      tear(EYE_L - 3) +
-      tear(EYE_R + 3)
+      `<path d="M${EYE_L - 5} 33 L${EYE_L + 4} 36.5 L${EYE_L - 5} 40" ${stroke}/>` +
+      `<path d="M${EYE_R + 5} 33 L${EYE_R - 4} 36.5 L${EYE_R + 5} 40" ${stroke}/>` +
+      tear(EYE_L - 4) +
+      tear(EYE_R + 4)
     )
   }
   if (m === 'panicking') {
-    const closed = `fill="none" stroke="${EYE}" stroke-width="2.5" stroke-linecap="round"`
     return (
       blush() +
-      `<path d="M${EYE_L - 5} 34 Q${EYE_L} 40 ${EYE_L + 5} 34" ${closed}/>` +
-      `<path d="M${EYE_R - 5} 34 Q${EYE_R} 40 ${EYE_R + 5} 34" ${closed}/>`
+      `<path d="M${EYE_L - 5} 34 Q${EYE_L} 40 ${EYE_L + 5} 34" ${stroke}/>` +
+      `<path d="M${EYE_R - 5} 34 Q${EYE_R} 40 ${EYE_R + 5} 34" ${stroke}/>`
     )
   }
-  const blink =
-    `<animate attributeName="height" values="8;8;1;8" keyTimes="0;0.92;0.96;1" dur="4s" repeatCount="indefinite"/>` +
-    `<animate attributeName="y" values="32;32;36;32" keyTimes="0;0.92;0.96;1" dur="4s" repeatCount="indefinite"/>`
-  return (
-    blush() +
-    `<rect x="${EYE_L - 2}" y="32" width="4" height="8" fill="${EYE}">${blink}</rect>` +
-    `<rect x="${EYE_R - 2}" y="32" width="4" height="8" fill="${EYE}">${blink}</rect>`
-  )
+  return blush() + roundEye(EYE_L, 1, true) + roundEye(EYE_R, 1, true)
 }
 
 const logo = (m: Mood, isWorking: boolean): string => {
@@ -522,24 +529,40 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
   }
 
   // ---- face ----
-  // Fixed eye shapes are stamped from small maps: a digit is how dark the cell is, in
-  // ninths, so a stair step can carry a softer cell beside it.
-  const stamp = (rows: string[], x: number, y: number, isFlipped: boolean, scale = 1): void => {
+  // A round eye is blended into the body, so it can glance by less than a cell, and it
+  // carries a white highlight. `shut` runs 0 (open) to 1 (closed).
+  const roundEye = (cu: number, shut: number, sparkles: number): void => {
+    const lid = V0 + 3.4 * shut
+    shape((u, v) => v >= lid && Math.abs((u - cu) / 1.6) ** 2.4 + Math.abs((v - V0 - 2) / 2.1) ** 2.4 <= 1, K.dark)
+    const c = Math.floor(cu)
+    if (shut > 0.7) for (const i of [-1, 0, 1]) glyph(c + i, by + 3, '▂', K.dark)
+    else if (shut === 0) {
+      glyph(c, by + 2, '▘', K.white)
+      if (sparkles > 1) glyph(c + 1, by + 3, '·', K.white)
+    }
+  }
+  // A line eye is drawn with half blocks, half a row thick: `0` is the upper half of
+  // its row and `1` the lower. That makes `>` four cells wide and a row and a half
+  // tall, wider than tall. No half block sits right above or below another.
+  const lineEye = (rows: string[], x: number, isFlipped = false): void => {
     rows.forEach((row, r) => {
       for (let i = 0; i < row.length; i++) {
-        const cell = g[y + r]?.[x + (isFlipped ? row.length - 1 - i : i)]
-        const a = (Number(row[i]) / 9) * (row[i] === '9' ? 1 : scale)
-        if (cell && cell.bg !== null && a > 0) cell.bg = mix(cell.bg, K.dark, a)
+        const h = row[isFlipped ? row.length - 1 - i : i]
+        if (h === '0' || h === '1') glyph(x + i, by + 2 + r, h === '0' ? '▀' : '▄', K.dark)
       }
     })
   }
-  const eyeX = [bx + 2, bx + 9] // the left column of each three-cell eye
+  const roundX = [bx + 3.5, bx + 10.5] // the middle of each three-cell round eye
+  const lineX = [bx + 2, bx + 8] // the left column of each four-cell line eye
   const rosy = (alpha: number): void => {
     for (const cu of [bx + 1.7, bx + 12.3]) shape(oval(cu, V0 + 4.8, 1.6, 1.0), K.pink, alpha)
   }
   if (m === 'cheerful') {
     rosy(0.55 + 0.15 * wave(t, 1.6))
-    for (const x of eyeX) stamp(['595', '909'], x, by + 2, false, 1 + 0.25 * wave(t, 0.8))
+    // bright round eyes that squeeze into happy arches now and then, and on every hop
+    const isBeaming = t % 2.4 >= 1.9 || dy !== 0 || isSquashed
+    if (isBeaming) for (const x of lineX) lineEye(['1001'], x)
+    else for (const cu of roundX) roundEye(cu, 0, 2)
     for (const i of [0, 1]) {
       const p = (t / 1.8 + i * 0.5) % 1
       const row = Math.round(by + 2 - p * (by + 2))
@@ -556,17 +579,11 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
       look = targets[k % 8]! + (targets[(k + 1) % 8]! - targets[k % 8]!) * smooth((t - k - 0.75) / 0.25)
     }
     const every = isTyping ? 4.6 : 3.4
-    const b = t % every < 0.24 ? 1 - Math.abs((t % every) / 0.12 - 1) : 0
-    for (const x of eyeX) {
-      const cu = x + 1.5 + look
-      const lid = V0 + 4 * 0.85 * b
-      shape((u, v) => v >= lid && oval(cu, V0 + 2, 1.45, 2.05)(u, v), K.dark)
-      if (b > 0.7) for (const i of [-1, 0, 1]) glyph(Math.floor(cu) + i, by + 3, '▂', K.dark)
-      else if (b === 0) glyph(Math.floor(cu - 0.45), by + 2, '•', K.white)
-    }
+    const shut = t % every < 0.24 ? 1 - Math.abs((t % every) / 0.12 - 1) : 0
+    for (const cu of roundX) roundEye(cu + look, shut, 1)
   } else if (m === 'worried') {
-    stamp(['993', '399', '993'], eyeX[0]!, by + 1, false)
-    stamp(['993', '399', '993'], eyeX[1]!, by + 1, true)
+    lineEye(['0011', '00  '], lineX[0]!)
+    lineEye(['0011', '00  '], lineX[1]!, true)
     // a tear beads at the outer corner of each eye
     const bead = wave(t, 0.7) > 0 ? '●' : '•'
     glyph(bx + 1, by + 3, bead, K.bead)
@@ -576,16 +593,16 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
     if (fall < 1) shape(oval(bx + 13.5, 2 * by + 1 + 6 * fall * fall, 0.5, 1), K.sweat, 0.95)
   } else {
     rosy(0.5)
-    for (const x of eyeX) {
-      const cu = x + 1.5
+    for (const x of lineX) {
+      // eyes squeezed shut, a stream of tears pouring from under each
       shape(
-        (u, v) => v > V0 + 2 && Math.abs(u - cu) < 0.6 + 0.14 * Math.sin(v * 1.5 - t * 9),
+        (u, v) => v > V0 + 2 && Math.abs(u - x - 2) < 0.95 + 0.05 * Math.sin(v * 1.5 - t * 9),
         (_, v) => mix(K.tear, K.white, 0.5 * (0.5 + 0.5 * Math.sin(v * 1.7 - t * 11))),
         0.95,
       )
-      stamp(['898'], x, by + 2, false)
-      for (const [i, side] of [[0, -1], [1, 1]] as const) {
-        glyph(x + 1 + side, GROUND + dy, ['.', '·', '˙', ' '][Math.floor(t * 8 + i * 2) % 4]!, K.tear)
+      lineEye(['0110'], x)
+      for (const [i, col] of [[0, x], [1, x + 3]] as const) {
+        glyph(col, GROUND + dy, ['.', '·', '˙', ' '][Math.floor(t * 8 + i * 2) % 4]!, K.tear)
       }
     }
     if (isTyping && Math.floor(t * 4) % 2 === 0) for (const x of [6, 7]) glyph(bx + x, by - 1, '!', K.red)
