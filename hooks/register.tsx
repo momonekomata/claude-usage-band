@@ -216,13 +216,13 @@ const drip = (x: number, begin: string): string =>
 const roundEye = (x: number, sparkles: number, blinks: boolean): string => {
   const keys = `keyTimes="0;0.92;0.96;1" dur="4s" repeatCount="indefinite"`
   return (
-    `<ellipse cx="${x}" cy="36" rx="3.7" ry="4.8" fill="${EYE}">` +
-    (blinks ? `<animate attributeName="ry" values="4.8;4.8;0.6;4.8" ${keys}/>` : '') +
+    `<ellipse cx="${x}" cy="36" rx="4.4" ry="5.6" fill="${EYE}">` +
+    (blinks ? `<animate attributeName="ry" values="5.6;5.6;0.6;5.6" ${keys}/>` : '') +
     `</ellipse>` +
     `<g fill="#FFFFFF">` +
-    `<ellipse cx="${x - 1.2}" cy="33.8" rx="1.3" ry="1.7"/>` +
+    `<ellipse cx="${x - 1.4}" cy="33.4" rx="1.5" ry="2"/>` +
     (sparkles > 1
-      ? `<circle cx="${x + 1.5}" cy="38.3" r="0.8"><animate attributeName="r" values="0.8;1.2;0.8" dur="1.2s" repeatCount="indefinite"/></circle>`
+      ? `<circle cx="${x + 1.8}" cy="38.8" r="0.9"><animate attributeName="r" values="0.9;1.3;0.9" dur="1.2s" repeatCount="indefinite"/></circle>`
       : '') +
     (blinks ? `<animate attributeName="opacity" values="1;1;0;1" ${keys}/>` : '') +
     `</g>`
@@ -595,13 +595,13 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
   } else {
     rosy(0.5)
     for (const x of wideX) {
-      // eyes squeezed shut, a stream of tears pouring from under each
+      // eyes squeezed shut, set half a row low, a stream of tears pouring from under each
       shape(
         (u, v) => v > V0 + 2 && Math.abs(u - x - 2) < 0.95 + 0.05 * Math.sin(v * 1.5 - t * 9),
         (_, v) => mix(K.tear, K.white, 0.5 * (0.5 + 0.5 * Math.sin(v * 1.7 - t * 11))),
         0.95,
       )
-      lineEye(['0110'], x)
+      lineEye(['1  1', ' 00 '], x)
       for (const [i, col] of [[0, x - 1], [1, x + 4]] as const) {
         glyph(col, GROUND + dy, ['.', '·', '˙', ' '][Math.floor(t * 8 + i * 2) % 4]!, K.tear)
       }

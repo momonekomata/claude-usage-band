@@ -268,9 +268,20 @@ test('the smiling and crying eyes sit farther apart than the worried ones', asyn
   expect(gap(sprite('cheerful', 2, false))).toBeGreaterThan(worried) // 2s in: beaming
 })
 
+test('the crying eyes sit half a row lower than the smiling ones', async () => {
+  // the highest half row a line eye reaches: a row counts two, a lower half one more
+  const top = (cells: ReturnType<typeof sprite>): number =>
+    Math.min(
+      ...cells.flatMap((row, y) =>
+        row.flatMap(c => ((c.ch === '▀' || c.ch === '▄') && c.fg === BLACK ? [y * 2 + (c.ch === '▄' ? 1 : 0)] : [])),
+      ),
+    )
+  expect(top(sprite('panicking', 1, false)) - top(sprite('cheerful', 2, false))).toBe(1)
+})
+
 test('the desktop eyes are round with highlights, and its > < is wider than tall', async () => {
   for (const m of ['cheerful', 'focused'] as const) {
-    expect(mascot(m)).toContain('<ellipse cx="26" cy="36" rx="3.7" ry="4.8"')
+    expect(mascot(m)).toContain('<ellipse cx="26" cy="36" rx="4.4" ry="5.6"')
     expect(mascot(m)).toContain('fill="#FFFFFF"')
   }
   expect(mascot('worried')).toContain('M21 33 L30 36.5 L21 40')
