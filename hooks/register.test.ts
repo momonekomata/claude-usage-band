@@ -1,20 +1,20 @@
 import { test, expect } from 'claude-code/testing'
 import {
   bar,
+  base64,
+  cellWords,
   countdown,
   describe,
+  filled,
   mascot,
   MASCOT_ALT,
   mood,
   pill,
-  LAPTOP_OUT,
   sprite,
   spriteCells,
-  cellWords,
-  bgRows,
-  base64,
-  SPR_W,
   SPR_H,
+  SPR_W,
+  TICK_MS,
   toggleText,
   tone,
 } from './register'
@@ -86,21 +86,34 @@ test('worried is teary squints, panicking is crying streams', async () => {
   expect(p).toContain('#BEE9FF')
 })
 
-test('sprite fits its canvas in every mood and frame', async () => {
-  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
-    for (let f = 0; f < 12; f++) {
-      const cells = sprite(m, f)
-      expect(cells.length).toBe(SPR_H)
-      for (const row of cells) expect(row.length).toBe(SPR_W)
+const MOODS = ['cheerful', 'focused', 'worried', 'panicking'] as const
+const DEFAULT = 0x01000000
+// every state the sprite is drawn in: [isWorking, lift]
+const STATES = [[false, 0], [true, 0.3], [true, 0.8], [true, 1], [false, 0.5]] as const
+const times = (seconds: number): number[] =>
+  Array.from({ length: Math.round((seconds * 1000) / TICK_MS) }, (_, i) => (i * TICK_MS) / 1000)
+const isDark = (bg: number | null): boolean => bg !== null && bg >> 16 < 0x70 && (bg & 255) < 0x60
+
+test('sprite fits its canvas in every mood, state and frame', async () => {
+  for (const m of MOODS) {
+    for (const [isWorking, lift] of STATES) {
+      for (const t of times(5)) {
+        const cells = sprite(m, t, isWorking, lift)
+        expect(cells.length).toBe(SPR_H)
+        expect(cells.every(row => row.length === SPR_W && row.every(c => c.ch.length === 1))).toBe(true)
+      }
     }
   }
 })
 
-test('sprite moves: hands tap, and each mood has its own face', async () => {
-  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
-  expect(same(sprite('focused', 0), sprite('focused', 2))).toBe(false)
-  expect(same(sprite('panicking', 0), sprite('panicking', 1))).toBe(false)
-  expect(same(sprite('cheerful', 0), sprite('worried', 0))).toBe(false)
+test('sprite moves fluidly: many distinct frames a second, and a face of its own for each mood', async () => {
+  for (const m of MOODS) {
+    for (const isWorking of [true, false]) {
+      const frames = new Set(times(5).map(t => spriteCells(sprite(m, t, isWorking))))
+      expect(frames.size).toBeGreaterThan(8)
+    }
+  }
+  expect(new Set(MOODS.map(m => spriteCells(sprite(m, 1, true)))).size).toBe(4)
 })
 
 test('base64 matches the known encoding', async () => {
@@ -110,92 +123,95 @@ test('base64 matches the known encoding', async () => {
 })
 
 test('sprite cells are three words per cell', async () => {
-  const cells = spriteCells(sprite('cheerful', 0))
-  const bytes = SPR_W * SPR_H * 12
-  expect(cells.length).toBe(Math.ceil(bytes / 3) * 4)
+  const cells = spriteCells(sprite('focused', 0))
+  expect(cells.length).toBe(Math.ceil((SPR_W * SPR_H * 12) / 3) * 4)
 })
 
-test('a body cell is a background-filled space; a face is a glyph on the body', async () => {
-  const ORANGE = 0xd97757
-  const DARK = 0x2b211c
-  const DEFAULT = 0x01000000
-  const words = cellWords([
-    [
-      { bg: 'O', ch: ' ', fg: '.' },
-      { bg: 'O', ch: '^', fg: 'D' },
-      { bg: '.', ch: ' ', fg: '.' },
-    ],
-  ])
-  expect(words.slice(0, 3)).toEqual([0x20, DEFAULT, ORANGE])
-  expect(words.slice(3, 6)).toEqual([0x5e, DARK, ORANGE])
-  expect(words.slice(6, 9)).toEqual([0x20, DEFAULT, DEFAULT])
+test('an empty cell keeps the terminal colors; a body cell is a background-filled space', async () => {
+  const cells = sprite('focused', 1, false)
+  const words = cellWords(cells)
+  expect(words.slice(0, 3)).toEqual([0x20, DEFAULT, DEFAULT])
+  const i = (1 * SPR_W + 18) * 3 // the body's top row, away from the face
+  expect(words[i]).toBe(0x20)
+  expect(words[i + 2]).not.toBe(DEFAULT)
+  expect(cells[1]![18]!.bg).not.toBeNull()
 })
 
-test('the laptop slides out beside the mascot and back, one step at a time', async () => {
-  const lidCols = (lift: number): number[] =>
-    [...bgRows(sprite('focused', 0, true, lift))[2]!].flatMap((c, i) => (c === 'G' ? [i] : []))
-  expect(lidCols(0)).toEqual([]) // stowed: nothing to see
-  expect(lidCols(1)).toEqual([]) // still wholly behind the body
-  expect(lidCols(2).length).toBeGreaterThan(0) // the edge peeks out
-  let prev = Math.min(...lidCols(2))
-  for (let p = 3; p <= LAPTOP_OUT; p++) {
-    const left = Math.min(...lidCols(p))
-    expect(left).toBeLessThan(prev) // each step moves it further left
-    prev = left
+test('the laptop slides out beside the mascot, then opens, and goes back the same way', async () => {
+  const left = (lift: number): string[] => filled(sprite('focused', 0.5, true, lift)).map(row => row.slice(0, 10))
+  const count = (rows: string[]): number => rows.join('').split('#').length - 1
+  expect(count(left(0))).toBe(0)
+  let last = 0
+  for (let lift = 0.05; lift <= 1.001; lift += 0.05) {
+    const n = count(left(lift))
+    expect(n).toBeGreaterThanOrEqual(last)
+    last = n
   }
-  const out = bgRows(sprite('focused', 0, true, LAPTOP_OUT))
-  const body = out[2]!.indexOf('O')
-  expect(Math.max(...lidCols(LAPTOP_OUT))).toBeLessThan(body) // clear of the body
+  // shut while it slides: only the base shows
+  expect(left(0.5).slice(0, SPR_H - 1).join('')).not.toContain('#')
+  expect(left(0.5)[SPR_H - 1]).toContain('#')
+  // open: a lid three rows tall and nine cells wide, on a wider base
+  const open = left(1)
+  expect(open.slice(3, 6)).toEqual(['#########.', '#########.', '#########.'])
+  expect(open[SPR_H - 1]).toBe('##########')
+  expect(open.slice(0, 3).join('')).not.toContain('#')
 })
 
-test('no eye ever lands on the laptop', async () => {
-  const cols = (cells: ReturnType<typeof sprite>, letter: string): number[] =>
-    cells.flatMap(row => row.flatMap((c, i) => (c.bg === letter ? [i] : [])))
-  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
-    for (const isWorking of [true, false]) {
-      for (let f = 0; f < 64; f++) {
-        const cells = sprite(m, f, isWorking, isWorking ? LAPTOP_OUT : 0)
-        const eyes = cols(cells, 'D')
-        const lid = [...cols(cells, 'G'), ...cols(cells, 'g')]
-        expect(eyes.length).toBeGreaterThan(0)
-        if (lid.length > 0) expect(Math.max(...lid)).toBeLessThan(Math.min(...eyes))
+test('the screen shows lines of code only once the laptop is open, and they scroll', async () => {
+  const code = (t: number, lift: number): string =>
+    sprite('focused', t, true, lift).map(row => row.slice(1, 8).map(c => c.ch).join('')).join('\n')
+  expect(code(1, 1)).toMatch(/[▔━▁]/)
+  expect(code(1, 0.8)).not.toMatch(/━/)
+  expect(new Set(times(3).map(t => code(t, 1))).size).toBeGreaterThan(10)
+})
+
+test('no dark cell lands on the edge of the body, and none on the laptop frame', async () => {
+  for (const m of MOODS) {
+    for (const [isWorking, lift] of STATES) {
+      for (const t of times(5)) {
+        const cells = sprite(m, t, isWorking, lift)
+        // the body's rows, read from a column that holds no leg
+        const body = cells.flatMap((row, y) => (row[18]!.bg === null ? [] : [y]))
+        const dark = cells.flatMap((row, y) => (row.some((c, x) => x >= 10 && isDark(c.bg)) ? [y] : []))
+        if (dark.length === 0) continue
+        expect(Math.min(...dark)).toBeGreaterThan(Math.min(...body))
+        expect(Math.max(...dark)).toBeLessThan(Math.max(...body))
       }
     }
   }
 })
 
-test('the laptop is wider than it is tall', async () => {
-  const cells = sprite('focused', 0, true, LAPTOP_OUT)
-  const lid = cells.map(row => row.filter(c => c.bg === 'G').length)
-  const rows = lid.filter(n => n > 0).length
-  expect(Math.max(...lid)).toBeGreaterThanOrEqual(rows * 3) // a cell is half as wide as tall
-})
-
-test('no face glyph lands on the laptop', async () => {
-  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
-    for (const isWorking of [true, false]) {
-      for (let f = 0; f < 64; f++) {
-        const cells = sprite(m, f, isWorking, isWorking ? LAPTOP_OUT : 0)
-        for (const row of cells) {
-          for (const c of row) {
-            const isFace = c.ch !== ' ' && c.ch !== '*' && c.ch !== '♪'
-            if (isFace) expect(c.bg === 'G' || c.bg === 'g').toBe(false)
-          }
-        }
+test('a half block never continues into the cell above or below, where a seam would show', async () => {
+  for (const m of MOODS) {
+    for (const [isWorking, lift] of STATES) {
+      for (const t of times(5)) {
+        const cells = sprite(m, t, isWorking, lift)
+        cells.forEach((row, y) =>
+          row.forEach((c, x) => {
+            if (c.ch !== '▀' && c.ch !== '▄') return
+            for (const other of [cells[y - 1]?.[x], cells[y + 1]?.[x]]) {
+              if (!other) continue
+              expect(other.bg).not.toBe(c.fg)
+              expect(other.ch === '▀' || other.ch === '▄').toBe(false)
+            }
+          }),
+        )
       }
     }
   }
 })
 
-test('idle sprite blinks, glances and waves over time', async () => {
-  const seen = new Set<string>()
-  for (let f = 0; f < 128; f += 4) seen.add(JSON.stringify(sprite('focused', f, false)))
-  expect(seen.size).toBeGreaterThan(5)
+test('idle sprite blinks, glances, waves and hops over time', async () => {
+  expect(new Set(times(9).map(t => spriteCells(sprite('focused', t, false)))).size).toBeGreaterThan(12)
+  // a cheerful hop lifts the body into the top row
+  const tops = times(5).map(t => filled(sprite('cheerful', t, false))[0]!.includes('#'))
+  expect(tops).toContain(true)
+  expect(tops).toContain(false)
 })
 
 test('idle differs from working, in the sprite and on desktop', async () => {
-  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
-    expect(JSON.stringify(sprite(m, 0, true))).not.toBe(JSON.stringify(sprite(m, 0, false)))
+  for (const m of MOODS) {
+    expect(spriteCells(sprite(m, 0, true))).not.toBe(spriteCells(sprite(m, 0, false)))
     expect(mascot(m, true)).not.toBe(mascot(m, false))
   }
 })
@@ -205,19 +221,4 @@ test('only working mascots shake, smoke and flicker', async () => {
   expect(mascot('panicking', false)).not.toContain('0.18s')
   expect(mascot('panicking', true)).toContain('#e5534b')
   expect(mascot('panicking', false)).not.toContain('#e5534b')
-})
-
-test('no eye cell touches the body edge, so none can look clipped', async () => {
-  // find the body's rows and columns from a rest frame, then check every mood's eyes
-  for (const m of ['cheerful', 'focused', 'worried', 'panicking'] as const) {
-    for (const isWorking of [true, false]) {
-      for (let f = 0; f < 64; f++) {
-        const cells = sprite(m, f, isWorking, isWorking ? LAPTOP_OUT : 0)
-        const rows = cells.flatMap((row, y) => (row.some(c => c.bg === 'D') ? [y] : []))
-        // the body spans rows 0 to 4: eyes keep out of the top row and the bottom row
-        expect(Math.min(...rows)).toBeGreaterThan(0)
-        expect(Math.max(...rows)).toBeLessThan(4)
-      }
-    }
-  }
 })

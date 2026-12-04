@@ -5,7 +5,6 @@ import type { Limit, Snapshot } from '../types'
 
 const snapshot = atom({ plugin: 'usage-band', key: 'snapshot' } as const, null)
 const isHidden = atom({ plugin: 'usage-band', key: 'isHidden' } as const, false)
-const anim = atom({ plugin: 'usage-band', key: 'anim' } as const, { frame: 0, lift: 0 })
 
 const NAMES: Record<string, string> = {
   five_hour: '5h',
@@ -308,127 +307,301 @@ export const mascot = (m: Mood, isWorking = true): string => {
   )
 }
 
-// The terminal mascot: a small flat sprite of colored text cells. One cell is one
-// pixel, filled with a background color (a glyph would leave gaps wherever a terminal
-// adds line spacing), and the face is real characters on top of the body.
-export const SPR_W = 29
-export const SPR_H = 6
+// The terminal mascot: a sprite of colored text cells, repainted many times a second.
+// One sprite pixel is one whole cell painted by its background, because a glyph does not
+// fill a terminal's line spacing and a background does. Detail inside the body comes from
+// blending: a shape that covers part of a cell tints it by that much, so eyes, tears and
+// blush can move by less than a cell. Glyphs are only used where they stand alone.
+export const SPR_W = 32
+export const SPR_H = 7
+const BODY_W = 14
+const BODY_H = 5
+const BODY_X = 12
+const BODY_Y = 1
+const GROUND = BODY_Y + BODY_H
 
-const PAL: Record<string, number> = {
-  O: 0xd97757,
-  D: 0x2b211c,
-  G: 0x8b9099,
-  g: 0x6e737b,
-  R: 0xe5534b,
-  P: 0xf48fb1,
-  B: 0xbee9ff,
-  b: 0xe6f6ff,
+// The sprite's colors, as 0xRRGGBB.
+const K = {
+  orange: 0xd97757,
+  shade: 0x7a2e12,
+  white: 0xffffff,
+  dark: 0x2b211c,
+  lid: 0x8b9099,
+  base: 0x6e737b,
+  screen: 0x1e2430,
+  pink: 0xf48fb1,
+  tear: 0xbee9ff,
+  bead: 0xd6f1ff,
+  sweat: 0x9bdcff,
+  red: 0xe5534b,
 }
 
-// How many ticks one beat of each mood lasts; the busier the mood, the quicker.
-export const BEAT: Record<Mood, number> = { cheerful: 3, focused: 2, worried: 1, panicking: 1 }
-export const TICK_MS = 150
-const FRAMES = 1200
+const mix = (a: number, b: number, t: number): number => {
+  const k = Math.max(0, Math.min(1, t))
+  const ch = (s: number): number => Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k)
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
 
-// Idle beats are slow and the same for every mood.
-export const IDLE_BEAT = 4
+const smooth = (x: number): number => {
+  const k = Math.max(0, Math.min(1, x))
+  return k * k * (3 - 2 * k)
+}
+const wave = (t: number, period: number): number => Math.sin((t / period) * Math.PI * 2)
 
-// The laptop sits to the left of the mascot. `lift` is how far it is pulled out:
-// 0 is stowed behind the body, LAPTOP_OUT is open and ready to type on.
-export const LAPTOP_OUT = 13
-const BODY_X = 13 // where the body's own column 0 lands on the canvas
+// Taps a second while typing; the busier the mood, the quicker.
+export const TAPS: Record<Mood, number> = { cheerful: 5, focused: 7, worried: 10, panicking: 14 }
 
-// One cell: a background color letter ('.' for none), and a glyph in a foreground color.
-export type Cell = { bg: string; ch: string; fg: string }
+// What the laptop shows: seven cells a line, a digit a colored word, a dot a gap.
+const CODE = ['11.2222', '..33.11', '..2.444', '....3.1', '..11.22', '1.33333', '..4.22.', '11.2...']
+const INK: Record<Mood, number[]> = {
+  cheerful: [0xc792ea, 0x82aaff, 0xc3e88d, 0xffcb6b],
+  focused: [0xc792ea, 0x82aaff, 0xc3e88d, 0xffcb6b],
+  worried: [0xffcb6b, 0xf78c6c, 0xffe082, 0xffffff],
+  panicking: [0xffb4ab, 0xffffff, 0xff8a80, 0xffdad6],
+}
+const THIRD = ['▔', '━', '▁']
 
-export const sprite = (m: Mood, frame: number, isWorking = true, lift = isWorking ? LAPTOP_OUT : 0): Cell[][] => {
-  const t = Math.floor(frame / (isWorking ? BEAT[m] : IDLE_BEAT))
-  const phase = t % 2
-  const isOut = lift >= LAPTOP_OUT
-  const isTyping = isWorking && isOut
+export type Cell = { bg: number | null; ch: string; fg: number | null }
+type Paint = number | ((u: number, v: number) => number)
+
+// `t` is seconds; `lift` runs 0 (laptop stowed) to 1 (open and ready to type on).
+export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 1 : 0): Cell[][] => {
   const g: Cell[][] = Array.from({ length: SPR_H }, () =>
-    Array.from({ length: SPR_W }, (): Cell => ({ bg: '.', ch: ' ', fg: '.' })),
+    Array.from({ length: SPR_W }, () => ({ bg: null, ch: ' ', fg: null })),
   )
-  const ox = BODY_X + (isTyping && m === 'panicking' ? (phase === 0 ? -1 : 1) : 0)
-  const at = (x: number, y: number): Cell | undefined => g[y]?.[x + ox]
-  const paint = (x: number, y: number, bg: string): void => {
-    const c = at(x, y)
-    if (c) c.bg = bg
+  const paint = (x: number, y: number, c: number): void => {
+    const cell = g[y]?.[x]
+    if (cell) cell.bg = c
   }
-  const glyph = (x: number, y: number, ch: string, fg: string): void => {
-    const c = at(x, y)
-    if (c) {
-      c.ch = ch
-      c.fg = fg
+  const glyph = (x: number, y: number, ch: string, fg: number): void => {
+    const cell = g[y]?.[x]
+    if (cell) {
+      cell.ch = ch
+      cell.fg = fg
     }
   }
-  const fill = (x0: number, x1: number, y0: number, y1: number, bg: string): void => {
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) paint(x, y, bg)
+  // Blend a shape into the cells already painted. `u` counts columns and `v` half rows,
+  // so one unit is as wide as it is tall.
+  const shape = (inside: (u: number, v: number) => boolean, color: Paint, alpha = 1): void => {
+    for (let y = 0; y < SPR_H; y++) {
+      for (let x = 0; x < SPR_W; x++) {
+        const cell = g[y]![x]!
+        if (cell.bg === null) continue
+        let n = 0
+        for (let j = 0; j < 8; j++) for (let i = 0; i < 4; i++) if (inside(x + (i + 0.5) / 4, 2 * y + (j + 0.5) / 4)) n++
+        if (n > 0) cell.bg = mix(cell.bg, typeof color === 'number' ? color : color(x + 0.5, 2 * y + 1), (alpha * n) / 32)
+      }
+    }
   }
-  // the laptop first, and only the part that is out from behind the body (left of it):
-  // a wide lid (10 by 3 cells reads as a screen, not a tombstone) on a wider keyboard
-  if (lift > 0) {
-    const lx = 1 - lift
-    for (let x = lx; x <= lx + 9; x++) if (x < 0) for (let y = 2; y <= 4; y++) paint(x, y, 'G')
-    for (let x = lx - 1; x <= lx + 10; x++) if (x < 0) paint(x, 5, 'g')
-    const logo = isTyping && m === 'panicking' && phase === 1 ? 'R' : 'O'
-    for (const x of [lx + 4, lx + 5]) if (x < 0) paint(x, 3, logo)
+  const oval = (cu: number, cv: number, ru: number, rv: number) => (u: number, v: number): boolean =>
+    ((u - cu) / ru) ** 2 + ((v - cv) / rv) ** 2 <= 1
+  // a stroke through points, `w` thick
+  const stroke = (pts: number[][], w: number) => (u: number, v: number): boolean => {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, ay] = pts[i] as [number, number]
+      const [bx, by] = pts[i + 1] as [number, number]
+      const dx = bx - ax
+      const dy = by - ay
+      const k = Math.max(0, Math.min(1, ((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy)))
+      if (Math.hypot(u - ax - k * dx, v - ay - k * dy) <= w / 2) return true
+    }
+    return false
   }
-  // the body is five cells tall, so a three-cell eye has a clear row above and below it
-  fill(0, 11, 0, 4, 'O')
-  for (const x of [1, 3, 8, 10]) paint(x, 5, 'O') // four legs
+
+  const isOut = lift >= 1
+  const isTyping = isWorking && isOut
+  const isIdle = !isWorking && lift <= 0
+  const taps = Math.floor(t * TAPS[m])
+  const beat = taps % 2
+
+  // ---- how the body moves ----
+  let dx = 0
+  let dy = 0
+  let isSquashed = false
   if (isTyping) {
-    // the left hand taps the keys, the right one taps along
-    fill(-2, -1, phase === 0 ? 3 : 4, phase === 0 ? 3 : 4, 'O')
-    fill(12, 13, phase === 0 ? 2 : 3, phase === 0 ? 2 : 3, 'O')
-  } else if (lift > 0) {
-    // hauling the laptop out, or tucking it away
-    fill(-2, -1, 3, 3, 'O')
-    fill(12, 13, 3, 3, 'O')
-  } else {
-    // arms at rest; now and then the right one waves
-    fill(-2, -1, 3, 3, 'O')
-    const wave = t % 8 === 6 ? 1 : t % 8 === 7 ? 2 : 3
-    fill(12, 13, wave, wave, 'O')
+    if (m === 'cheerful') dx = Math.floor(t * 2.5) % 4 === 3 ? -1 : 0 // leans in on the beat
+    else if (m === 'worried') dx = t % 1.6 < 0.3 && Math.floor(t * 20) % 2 === 1 ? 1 : 0 // a shiver
+    else if (m === 'panicking') dx = Math.floor(t * 12) % 2 === 0 ? -1 : 0
+  } else if (isIdle) {
+    if (m === 'cheerful') {
+      dx = [0, 1, 0, -1][Math.floor(t / 0.4) % 4]!
+      const hop = t % 4.8
+      isSquashed = hop < 0.1 || (hop >= 0.3 && hop < 0.4)
+      if (hop >= 0.1 && hop < 0.3) dy = -1
+      if (isSquashed || dy !== 0) dx = 0
+    } else if (m === 'worried') dx = t % 2.2 < 0.4 && Math.floor(t * 20) % 2 === 1 ? 1 : 0
+    else if (m === 'panicking') dx = t % 0.6 < 0.12 ? -1 : 0 // a sob
   }
-  const blush = (): void => {
-    paint(1, 3, 'P')
-    paint(10, 3, 'P')
+  const bx = BODY_X + dx
+  const by = BODY_Y + dy
+  const V0 = 2 * (by + 2) // the top of the eye rows, in half rows
+
+  // ---- the laptop, drawn first so the body hides it while it is tucked away ----
+  if (lift > 0) {
+    const lx = Math.round((1 - smooth(lift / 0.6)) * (BODY_X + 1))
+    const open = Math.max(0, (lift - 0.6) / 0.4)
+    const lidRows = Math.ceil(open * 3 - 1e-9)
+    const isLeft = (x: number): boolean => x < BODY_X
+    for (let x = lx; x <= lx + 10; x++) if (isLeft(x)) paint(x, GROUND, K.base)
+    for (let x = lx + 1; x <= lx + 7; x++) if (isLeft(x)) glyph(x, GROUND, '▔', mix(K.base, K.white, 0.35))
+    if (lidRows === 0) {
+      for (let x = lx; x <= lx + 8; x++) if (isLeft(x)) glyph(x, GROUND - 1, '▁', K.lid)
+    }
+    const screen =
+      m === 'panicking' && isTyping ? mix(0x4a0f12, 0xb3261e, 0.5 + 0.5 * wave(t, 0.35)) : m === 'worried' ? 0x2a2416 : K.screen
+    for (let r = 0; r < lidRows; r++) {
+      const y = GROUND - 1 - r
+      for (let x = lx; x <= lx + 8; x++) {
+        if (isLeft(x)) paint(x, y, x === lx || x === lx + 8 ? K.lid : open < 1 ? mix(K.screen, 0x000000, 0.4) : screen)
+      }
+    }
+    if (isOut) {
+      const line = Math.floor(taps / 7)
+      const col = taps % 7
+      const scroll = isTyping ? (col === 0 ? 2 : col === 1 ? 1 : 0) : 0
+      for (let d = 0; d <= 3; d++) {
+        const p = (2 - d) * 3 + 1 + scroll
+        const row = Math.floor(p / 3)
+        if (row < 0 || row > 2) continue
+        const text = CODE[(((line - d) % CODE.length) + CODE.length) % CODE.length]!
+        const shown = d === 0 && isTyping ? col + 1 : 7
+        for (let i = 0; i < shown; i++) {
+          const ink = text[i]!
+          if (ink !== '.') glyph(lx + 1 + i, GROUND - 3 + row, THIRD[p % 3]!, INK[m][Number(ink) - 1]!)
+        }
+      }
+    }
   }
-  // the eyes are drawn with cells too, so they are as big as the desktop's
-  const mark = (pts: number[][], dx = 0): void => pts.forEach(([x, y]) => paint(x! + dx, y!, 'D'))
-  if (m === 'cheerful') {
-    blush()
-    // ^ ^
-    mark([[3, 2], [2, 3], [4, 3], [8, 2], [7, 3], [9, 3]])
-    glyph(14, 4 - (t % 5), '♪', 'O') // a note drifting up
+
+  // ---- body and legs ----
+  const x0 = isSquashed ? bx - 1 : bx
+  const x1 = isSquashed ? bx + BODY_W : bx + BODY_W - 1
+  const rowTint = [mix(K.orange, K.white, 0.12), mix(K.orange, K.white, 0.05), K.orange, K.orange, mix(K.orange, K.shade, 0.1)]
+  for (let r = 0; r < BODY_H; r++) {
+    for (let x = x0; x <= x1; x++) paint(x, by + r, x === x1 ? mix(rowTint[r]!, K.shade, 0.1) : rowTint[r]!)
+  }
+  for (const x of isSquashed ? [0, 3, 10, 13] : [1, 3, 10, 12]) paint(BODY_X + x, GROUND + dy, mix(K.orange, K.shade, 0.2))
+
+  // ---- arms: half a cell thick, so they move in half rows ----
+  const rest = 2 * (by + 2) + 1
+  let armL = rest
+  let armR = rest
+  if (isTyping) {
+    armL = 2 * (by + 4) + (beat === 0 ? 1 : 0)
+    if (m === 'cheerful') armR = rest - [0, 1, 2, 1][Math.floor(t * 5) % 4]!
+    else if (m === 'focused') armR = 2 * (by + 4) + (beat === 0 ? 0 : 1)
+    else if (m === 'worried') armR = 2 * (by + 1) + (Math.floor(t * 10) % 2)
+    else armR = 2 * by + [0, 1, 2, 3, 2, 1][Math.floor(t * 14) % 6]!
+  } else if (!isIdle) {
+    armL = 2 * (by + 4) + 1
+  } else if (m === 'cheerful') {
+    const swing = Math.round(2 * wave(t, 1.6))
+    armL = rest + swing
+    armR = rest - swing
   } else if (m === 'focused') {
-    blush()
-    const isBlink = isWorking ? t % 12 === 11 : t % 6 === 5
-    // at rest: glance left and right
-    const look = isWorking ? 0 : [0, 0, 1, 1, 0, 0, -1, -1][t % 8]!
-    // tall bars; a blink leaves half of each
-    mark(isBlink ? [[3, 3], [8, 3]] : [[3, 2], [3, 3], [8, 2], [8, 3]], look)
+    const breath = wave(t, 3.2) > 0.3 ? -1 : 0
+    armL = rest + breath
+    const hi = t % 8
+    armR =
+      hi < 0.3
+        ? rest - Math.round(4 * smooth(hi / 0.3))
+        : hi < 1.5
+          ? rest - 4 - (Math.floor(hi * 7) % 2)
+          : hi < 1.8
+            ? rest - Math.round(4 * (1 - smooth((hi - 1.5) / 0.3)))
+            : rest + breath
   } else if (m === 'worried') {
-    // > < in the middle three rows, clear of the body's top and bottom edges
-    mark([[2, 1], [3, 2], [2, 3], [9, 1], [8, 2], [9, 3]])
-    paint(3, 5, phase === 0 ? 'B' : 'b') // a tear from each eye, down over the legs
-    paint(8, 5, phase === 0 ? 'b' : 'B')
+    armL = 2 * (by + 1) + 1 + (Math.floor(t * 9) % 2)
+    armR = 2 * (by + 1) + 1 + (Math.floor(t * 9 + 1) % 2)
   } else {
-    blush()
-    // closed, crying eyes: u u
-    mark([[2, 2], [4, 2], [3, 3], [7, 2], [9, 2], [8, 3]])
-    // streams of tears run down the face and over the legs
-    for (const x of [3, 8]) for (let y = 4; y <= 5; y++) paint(x, y, (y + t) % 2 === 0 ? 'B' : 'b')
+    armL = 2 * by + 1 + [0, 1, 2, 3, 2, 1][Math.floor(t * 10) % 6]!
+    armR = 2 * by + 1 + [0, 1, 2, 3, 2, 1][Math.floor(t * 10 + 3) % 6]!
+  }
+  for (const [x, h] of [[x0 - 2, armL], [x1 + 1, armR]] as const) {
+    for (const ax of [x, x + 1]) glyph(ax, Math.floor(h / 2), h % 2 === 0 ? '▀' : '▄', K.orange)
+  }
+
+  // ---- face ----
+  // Fixed eye shapes are stamped from small maps: a digit is how dark the cell is, in
+  // ninths, so a stair step can carry a softer cell beside it.
+  const stamp = (rows: string[], x: number, y: number, isFlipped: boolean, scale = 1): void => {
+    rows.forEach((row, r) => {
+      for (let i = 0; i < row.length; i++) {
+        const cell = g[y + r]?.[x + (isFlipped ? row.length - 1 - i : i)]
+        const a = (Number(row[i]) / 9) * (row[i] === '9' ? 1 : scale)
+        if (cell && cell.bg !== null && a > 0) cell.bg = mix(cell.bg, K.dark, a)
+      }
+    })
+  }
+  const eyeX = [bx + 2, bx + 9] // the left column of each three-cell eye
+  const rosy = (alpha: number): void => {
+    for (const cu of [bx + 1.7, bx + 12.3]) shape(oval(cu, V0 + 4.8, 1.6, 1.0), K.pink, alpha)
+  }
+  if (m === 'cheerful') {
+    rosy(0.55 + 0.15 * wave(t, 1.6))
+    for (const x of eyeX) stamp(['595', '909'], x, by + 2, false, 1 + 0.25 * wave(t, 0.8))
+    for (const i of [0, 1]) {
+      const p = (t / 1.8 + i * 0.5) % 1
+      const row = Math.round(by + 2 - p * (by + 2))
+      glyph(29 + i + Math.round(0.6 * Math.sin(p * 9 + i * 2)), row, i === 0 ? '♪' : '♫', mix(K.orange, K.pink, p))
+    }
+  } else if (m === 'focused') {
+    rosy(0.5)
+    let look = 0
+    if (isTyping) look = -0.7 + 0.45 * ((taps % 7) / 6)
+    else if (!isIdle) look = -0.7
+    else {
+      const targets = [0, 0, 0.7, 0.7, 0, 0, -0.7, -0.7]
+      const k = Math.floor(t)
+      look = targets[k % 8]! + (targets[(k + 1) % 8]! - targets[k % 8]!) * smooth((t - k - 0.75) / 0.25)
+    }
+    const every = isTyping ? 4.6 : 3.4
+    const b = t % every < 0.24 ? 1 - Math.abs((t % every) / 0.12 - 1) : 0
+    for (const x of eyeX) {
+      const cu = x + 1.5 + look
+      const lid = V0 + 4 * 0.85 * b
+      shape((u, v) => v >= lid && oval(cu, V0 + 2, 1.45, 2.05)(u, v), K.dark)
+      if (b > 0.7) for (const i of [-1, 0, 1]) glyph(Math.floor(cu) + i, by + 3, '▂', K.dark)
+      else if (b === 0) glyph(Math.floor(cu - 0.45), by + 2, '•', K.white)
+    }
+  } else if (m === 'worried') {
+    stamp(['993', '399', '993'], eyeX[0]!, by + 1, false)
+    stamp(['993', '399', '993'], eyeX[1]!, by + 1, true)
+    // a tear beads at the outer corner of each eye
+    const bead = wave(t, 0.7) > 0 ? '●' : '•'
+    glyph(bx + 1, by + 3, bead, K.bead)
+    glyph(bx + 12, by + 3, bead, K.bead)
+    // and a drop of sweat runs down the side of the head
+    const fall = (t % 2.2) / 1.3
+    if (fall < 1) shape(oval(bx + 13.5, 2 * by + 1 + 6 * fall * fall, 0.5, 1), K.sweat, 0.95)
+  } else {
+    rosy(0.5)
+    for (const x of eyeX) {
+      const cu = x + 1.5
+      shape(
+        (u, v) => v > V0 + 2 && Math.abs(u - cu) < 0.6 + 0.14 * Math.sin(v * 1.5 - t * 9),
+        (_, v) => mix(K.tear, K.white, 0.5 * (0.5 + 0.5 * Math.sin(v * 1.7 - t * 11))),
+        0.95,
+      )
+      stamp(['898'], x, by + 2, false)
+      for (const [i, side] of [[0, -1], [1, 1]] as const) {
+        glyph(x + 1 + side, GROUND + dy, ['.', '·', '˙', ' '][Math.floor(t * 8 + i * 2) % 4]!, K.tear)
+      }
+    }
+    if (isTyping && Math.floor(t * 4) % 2 === 0) for (const x of [6, 7]) glyph(bx + x, by - 1, '!', K.red)
   }
   return g
 }
 
-// The background letters alone, one string a row (what a test or a quick look reads).
-export const bgRows = (cells: Cell[][]): string[] => cells.map(row => row.map(c => c.bg).join(''))
+// Where the sprite is painted, one string a row: `#` a painted cell, `.` an empty one.
+export const filled = (cells: Cell[][]): string[] => cells.map(row => row.map(c => (c.bg === null ? '.' : '#')).join(''))
+
+// How often the sprite is repainted, and how long the laptop takes to come out.
+export const TICK_MS = 33
+export const LIFT_MS = 800
+const FRAMES = 109000 // about an hour, then the clock starts over
 
 const DEFAULT = 0x01000000
-const color = (c: string): number => PAL[c] ?? DEFAULT
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
@@ -447,7 +620,7 @@ export const base64 = (bytes: Uint8Array): string => {
 export const cellWords = (cells: Cell[][]): number[] => {
   const words: number[] = []
   for (const row of cells) {
-    for (const c of row) words.push(c.ch.codePointAt(0)!, color(c.fg), color(c.bg))
+    for (const c of row) words.push(c.ch.codePointAt(0)!, c.fg ?? DEFAULT, c.bg ?? DEFAULT)
   }
   return words
 }
@@ -474,7 +647,13 @@ export const toggleText = (nowHidden: boolean): string =>
 
 export const register: Register = on => {
   let timer: { cancel: () => void } | null = null
-  let wantsLaptop = false
+  // What the tick paints. The render hook sets the mood, the state and the site; the
+  // tick advances the clock and blits a new frame without asking for a redraw.
+  let site: string | null = null
+  let shown: { m: Mood; isWorking: boolean } = { m: 'cheerful', isWorking: false }
+  let frame = 0
+  let lift = 0
+  let painted = ''
 
   on('session.end', async ($, e, next) => {
     timer?.cancel()
@@ -510,6 +689,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const snap = await read($, snapshot)
     if (e.props.hasSurvey || snap === null || (await read($, isHidden))) {
+      site = null
       return next(e)
     }
 
@@ -520,20 +700,26 @@ export const register: Register = on => {
     const isTerminal = e.surface === 'terminal'
     const Svg = isTerminal ? undefined : 'Svg' in table ? table.Svg : undefined
     const Raster = isTerminal && 'Raster' in table ? table.Raster : undefined
-    wantsLaptop = e.props.isWorking
-    if (Raster && !timer) {
-      // one tick advances the frame and slides the laptop a step toward where it should be
-      timer = $.clock.every(TICK_MS, () =>
-        update($, anim, a => {
-          const target = wantsLaptop ? LAPTOP_OUT : 0
-          const lift = a.lift < target ? Math.min(target, a.lift + 2) : Math.max(target, a.lift - 2)
-          return { frame: (a.frame + 1) % FRAMES, lift }
-        }),
-      )
-    }
-    const tick = Raster ? await read($, anim) : { frame: 0, lift: 0 }
-    const width = Math.max(0, ...snap.limits.map(l => (NAMES[l.kind] ?? l.kind).length))
     const m = mood(Math.max(0, ...snap.limits.map(l => l.percentUsed)))
+    shown = { m, isWorking: e.props.isWorking }
+    site = Raster && !e.props.isCollapsed ? e.requestId : null
+    if (Raster && !timer) {
+      timer = $.clock.every(TICK_MS, () => {
+        frame = (frame + 1) % FRAMES
+        // the laptop slides a step toward where it should be
+        const target = shown.isWorking ? 1 : 0
+        const step = TICK_MS / LIFT_MS
+        lift = lift < target ? Math.min(target, lift + step) : Math.max(target, lift - step)
+        if (site === null) return
+        const cells = spriteCells(sprite(shown.m, (frame * TICK_MS) / 1000, shown.isWorking, lift))
+        if (cells === painted) return
+        painted = cells
+        // a refused frame (the band collapsed or gone) is dropped; the next one tries again
+        $.ui.blit({ requestId: site, key: 'mascot', cells }).catch(() => {})
+      })
+    }
+    painted = Raster ? spriteCells(sprite(m, (frame * TICK_MS) / 1000, e.props.isWorking, lift)) : ''
+    const width = Math.max(0, ...snap.limits.map(l => (NAMES[l.kind] ?? l.kind).length))
 
     return (
       <Box flexDirection="row" alignItems="flex-end" justifyContent="space-between">
@@ -574,7 +760,7 @@ export const register: Register = on => {
         {Svg ? (
           <Svg source={mascot(m, e.props.isWorking)} alt={MASCOT_ALT[m]} width={MASCOT_W} height={MASCOT_H} />
         ) : Raster ? (
-          <Raster key="mascot" columns={SPR_W} rows={SPR_H} cells={spriteCells(sprite(m, tick.frame, e.props.isWorking, tick.lift))} />
+          <Raster key="mascot" columns={SPR_W} rows={SPR_H} cells={painted} />
         ) : (
           <Text color="claude">{FACE[m]}</Text>
         )}

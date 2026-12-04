@@ -22,8 +22,9 @@ const seed = (percentUsed: number) => ({
 test('the terminal draws line bars and a pixel sprite of text cells', async ($, on) => {
   on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
   on('clock.every', () => ({ value: undefined }))
+  on('ui.blit', () => ({ value: {} }))
   on('state.get', (_, e) => ({
-    value: { value: e.key === 'snapshot' ? seed(92) : e.key === 'anim' ? { frame: 0, lift: 13 } : false, version: 1 },
+    value: { value: e.key === 'snapshot' ? seed(92) : false, version: 1 },
   }))
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -38,6 +39,7 @@ test('the terminal draws line bars and a pixel sprite of text cells', async ($, 
 test('the desktop draws a pill bar and the mascot image', async ($, on) => {
   on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
   on('clock.every', () => ({ value: undefined }))
+  on('ui.blit', () => ({ value: {} }))
   on('state.get', (_, e) => ({
     value: { value: e.key === 'snapshot' ? seed(40) : false, version: 1 },
   }))
@@ -52,15 +54,14 @@ test('the desktop draws a pill bar and the mascot image', async ($, on) => {
 test('the band tells working from idle on both surfaces', async ($, on) => {
   on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
   on('clock.every', () => ({ value: undefined }))
-  let lift = 0
+  on('ui.blit', () => ({ value: {} }))
   on('state.get', (_, e) => ({
-    value: { value: e.key === 'snapshot' ? seed(40) : e.key === 'anim' ? { frame: 0, lift } : false, version: 1 },
+    value: { value: e.key === 'snapshot' ? seed(40) : false, version: 1 },
   }))
 
   const cells: string[] = []
   const svgs: string[] = []
   for (const isWorking of [true, false]) {
-    lift = isWorking ? 13 : 0
     const t = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isWorking } })
     cells.push(JSON.stringify(await t.find({ type: 'Raster' })))
     await t.unmount()
@@ -70,4 +71,28 @@ test('the band tells working from idle on both surfaces', async ($, on) => {
   }
   expect(cells[0]).not.toBe(cells[1])
   expect(svgs[0]).not.toBe(svgs[1])
+})
+
+test('the terminal sprite is repainted in place, many times a second, without a redraw', async ($, on) => {
+  on('clock.now', () => ({ value: Date.parse('2026-11-27T10:00:00Z') }))
+  on('state.get', (_, e) => ({
+    value: { value: e.key === 'snapshot' ? seed(92) : false, version: 1 },
+  }))
+  on('clock.every', () => ({ value: undefined }))
+  const blits: { key: string; cells: string }[] = []
+  on('ui.blit', (_, e) => {
+    if ('cells' in e) blits.push({ key: e.key, cells: e.cells })
+    return { value: {} }
+  })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, isWorking: true } })
+  const first = (await ui.find({ type: 'Raster' }))?.props
+  await new Promise(resolve => setTimeout(resolve, 500))
+  await ui.unmount()
+
+  expect(blits.length).toBeGreaterThan(5)
+  expect(blits.every(b => b.key === 'mascot')).toBe(true)
+  // every frame is the mounted size, and the frames differ from one another
+  expect(blits.every(b => b.cells.length === String(first?.cells).length)).toBe(true)
+  expect(new Set(blits.map(b => b.cells)).size).toBeGreaterThan(5)
 })
