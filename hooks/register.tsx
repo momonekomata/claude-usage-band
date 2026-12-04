@@ -103,7 +103,7 @@ export const MASCOT_W = 84
 export const MASCOT_H = 66
 
 const ORANGE = '#D97757'
-const EYE = '#2B211C'
+const EYE = '#0F0B0A'
 const SWEAT = '#79C0FF'
 const SMOKE = '#9AA0A6'
 
@@ -332,7 +332,7 @@ const K = {
   orange: 0xd97757,
   shade: 0x7a2e12,
   white: 0xffffff,
-  dark: 0x2b211c,
+  dark: 0x0f0b0a,
   lid: 0x8b9099,
   base: 0x6e737b,
   screen: 0x1e2430,
@@ -529,16 +529,19 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
   }
 
   // ---- face ----
-  // A round eye is blended into the body, so it can glance by less than a cell, and it
-  // carries a white highlight. `shut` runs 0 (open) to 1 (closed).
-  const roundEye = (cu: number, shut: number, sparkles: number): void => {
-    const lid = V0 + 3.4 * shut
-    shape((u, v) => v >= lid && Math.abs((u - cu) / 1.6) ** 2.4 + Math.abs((v - V0 - 2) / 2.1) ** 2.4 <= 1, K.dark)
-    const c = Math.floor(cu)
-    if (shut > 0.7) for (const i of [-1, 0, 1]) glyph(c + i, by + 3, '▂', K.dark)
-    else if (shut === 0) {
-      glyph(c, by + 2, '▘', K.white)
-      if (sparkles > 1) glyph(c + 1, by + 3, '·', K.white)
+  // An open eye is solid black, three cells wide and two rows tall, with a white
+  // highlight. It is whole cells only: a half-dark cell at its edge reads as a grey
+  // rim, and a glyph at its corner would leave a hairline where a terminal adds line
+  // spacing. `x` is its left column; `shut` runs 0 (open) to 1 (closed).
+  const roundEye = (x: number, shut: number, sparkles: number): void => {
+    if (shut > 0.7) {
+      for (const i of [0, 1, 2]) glyph(x + i, by + 3, '▂', K.dark)
+      return
+    }
+    for (let y = shut > 0.3 ? by + 3 : by + 2; y <= by + 3; y++) for (const i of [0, 1, 2]) paint(x + i, y, K.dark)
+    if (shut === 0) {
+      glyph(x, by + 2, '▗', K.white)
+      if (sparkles > 1) glyph(x + 2, by + 3, '·', K.white)
     }
   }
   // A line eye is drawn with half blocks, half a row thick: `0` is the upper half of
@@ -552,7 +555,7 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
       }
     })
   }
-  const roundX = [bx + 3.5, bx + 10.5] // the middle of each three-cell round eye
+  const roundX = [bx + 2, bx + 9] // the left column of each three-cell round eye
   const lineX = [bx + 2, bx + 8] // the left column of each four-cell line eye
   const rosy = (alpha: number): void => {
     for (const cu of [bx + 1.7, bx + 12.3]) shape(oval(cu, V0 + 4.8, 1.6, 1.0), K.pink, alpha)
@@ -562,7 +565,7 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
     // bright round eyes that squeeze into happy arches now and then, and on every hop
     const isBeaming = t % 2.4 >= 1.9 || dy !== 0 || isSquashed
     if (isBeaming) for (const x of lineX) lineEye(['1001'], x)
-    else for (const cu of roundX) roundEye(cu, 0, 2)
+    else for (const x of roundX) roundEye(x, 0, 2)
     for (const i of [0, 1]) {
       const p = (t / 1.8 + i * 0.5) % 1
       const row = Math.round(by + 2 - p * (by + 2))
@@ -570,17 +573,15 @@ export const sprite = (m: Mood, t: number, isWorking = true, lift = isWorking ? 
     }
   } else if (m === 'focused') {
     rosy(0.5)
+    // the eyes move a whole cell at a time: toward the laptop while it is in use,
+    // side to side when idle
     let look = 0
-    if (isTyping) look = -0.7 + 0.45 * ((taps % 7) / 6)
-    else if (!isIdle) look = -0.7
-    else {
-      const targets = [0, 0, 0.7, 0.7, 0, 0, -0.7, -0.7]
-      const k = Math.floor(t)
-      look = targets[k % 8]! + (targets[(k + 1) % 8]! - targets[k % 8]!) * smooth((t - k - 0.75) / 0.25)
-    }
+    if (isTyping) look = taps % 7 < 5 ? -1 : 0
+    else if (!isIdle) look = -1
+    else look = [0, 0, 1, 1, 0, 0, -1, -1][Math.floor(t) % 8]!
     const every = isTyping ? 4.6 : 3.4
     const shut = t % every < 0.24 ? 1 - Math.abs((t % every) / 0.12 - 1) : 0
-    for (const cu of roundX) roundEye(cu + look, shut, 1)
+    for (const x of roundX) roundEye(x + look, shut, 1)
   } else if (m === 'worried') {
     lineEye(['0011', '00  '], lineX[0]!)
     lineEye(['0011', '00  '], lineX[1]!, true)

@@ -88,6 +88,7 @@ test('worried is teary squints, panicking is crying streams', async () => {
 
 const MOODS = ['cheerful', 'focused', 'worried', 'panicking'] as const
 const DEFAULT = 0x01000000
+const BLACK = 0x0f0b0a
 // every state the sprite is drawn in: [isWorking, lift]
 const STATES = [[false, 0], [true, 0.3], [true, 0.8], [true, 1], [false, 0.5]] as const
 const times = (seconds: number): number[] =>
@@ -201,14 +202,18 @@ test('no half block touches another across a row edge, where a seam would show',
   }
 })
 
-test('round eyes carry a white highlight, and > < is wider than it is tall', async () => {
+test('open eyes are solid black with a white highlight, and > < is wider than it is tall', async () => {
   const glyphs = (m: (typeof MOODS)[number], t: number): { ch: string; fg: number | null; x: number; y: number }[] =>
     sprite(m, t, false).flatMap((row, y) => row.map((c, x) => ({ ch: c.ch, fg: c.fg, x, y }))).filter(c => c.ch !== ' ')
   for (const m of ['cheerful', 'focused'] as const) {
-    expect(glyphs(m, 1).filter(c => c.ch === '▘' && c.fg === 0xffffff).length).toBe(2)
+    const cells = sprite(m, 1, false)
+    const lit = cells.flat().filter(c => c.ch === '▗' && c.fg === 0xffffff)
+    expect(lit.length).toBe(2)
+    expect(lit.every(c => c.bg === BLACK)).toBe(true)
+    // two eyes of three cells by two rows
+    expect(cells.flat().filter(c => c.bg === BLACK).length).toBe(12)
   }
-  // the worried eyes: half blocks in the body's own color range, two eyes of four columns
-  const dark = glyphs('worried', 1).filter(c => (c.ch === '▀' || c.ch === '▄') && c.fg === 0x2b211c)
+  const dark = glyphs('worried', 1).filter(c => (c.ch === '▀' || c.ch === '▄') && c.fg === BLACK)
   const left = dark.filter(c => c.x < 19)
   const wide = Math.max(...left.map(c => c.x)) - Math.min(...left.map(c => c.x)) + 1
   const halves = new Set(left.map(c => c.y * 2 + (c.ch === '▄' ? 1 : 0)))
@@ -216,6 +221,19 @@ test('round eyes carry a white highlight, and > < is wider than it is tall', asy
   expect(wide).toBe(4)
   // a column is half as wide as a row is tall, so a half row is one column tall
   expect(Math.max(...halves) - Math.min(...halves) + 1).toBeLessThan(wide)
+})
+
+test('no eye has a grey rim: every dark cell on the body is the one black', async () => {
+  for (const m of MOODS) {
+    for (const [isWorking, lift] of STATES) {
+      for (const t of times(9)) {
+        const murky = sprite(m, t, isWorking, lift)
+          .flatMap(row => row.slice(12)) // the body; the laptop stays left of it
+          .filter(c => c.bg !== null && c.bg >> 16 < 0x90 && c.bg !== BLACK)
+        expect(murky.length).toBe(0)
+      }
+    }
+  }
 })
 
 test('the desktop eyes are round with highlights, and its > < is wider than tall', async () => {
